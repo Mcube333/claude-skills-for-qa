@@ -18,14 +18,32 @@ when it is still cheap to fix.
 ## Workflow
 
 1. **Normalise both sides** to a map of field paths -> type (e.g. `data.items[].price: number`).
-   For JSON samples and HAR files run `scripts/json_shape_diff.py`; for OpenAPI compare schemas,
-   required lists, enums, nullable, formats, status codes and endpoints directly.
+   For JSON samples and HAR files run `scripts/json_shape_diff.py`; it sees shapes only, so it cannot detect
+   enum, format or required/optional changes (check those by hand or from the spec). For full OpenAPI spec diffs
+   prefer a dedicated tool such as `oasdiff` (`oasdiff breaking old.yaml new.yaml`, `oasdiff changelog ...`) and
+   use this skill to interpret and prioritise its output; otherwise compare schemas, required lists, enums,
+   nullable, formats, status codes and endpoints directly.
+
+   ```
+   python scripts/json_shape_diff.py old.json new.json [--json]
+   python scripts/json_shape_diff.py old.har new.har
+   ```
+   HAR input: path segments that are numeric, UUIDs or long hex are normalised to `{id}`, all JSON responses
+   per `METHOD path` and status code are merged, and status codes are compared per endpoint. Both inputs must be
+   the same kind; mixing a HAR with plain JSON is an error.
+   **Exit codes:** `0` no breaking change found, `1` at least one breaking change (useful as a CI gate),
+   `2` bad input or usage. Risky and unverifiable findings do not change the exit code, so read the report.
 2. **Classify every difference** using `references/change-rules.md`:
    - **Breaking:** removed field/endpoint, type change, optional -> required in a request, enum value
-     removed from a response, field made nullable where clients expect a value, status code change, auth change.
-   - **Risky:** new enum value in a response (old clients may not handle it), format change (date string
+     removed from a *request* (clients send it), status code change, auth change.
+   - **Risky:** field made nullable / required -> optional in a response (old clients may crash on null),
+     new enum value in a response (old clients may not handle it), format change (date string
      format, number precision), array that can now be empty, default value change, field order if clients parse positionally.
-   - **Safe:** new optional field in a response, new endpoint, new optional request parameter, docs-only changes.
+   - **Safe:** new optional field in a response, new endpoint, new optional request parameter, docs-only changes,
+     enum value removed from a *response* (readers never see it; note it, and check no client sends it back).
+   - **Unverifiable** (script only): the sample cannot confirm the change, e.g. the new sample has an empty
+     array so the old item fields cannot be checked. Not counted as breaking; ask for a sample with data.
+   The same rule set is in `references/change-rules.md`; the script and the verdict wording follow it.
 3. **Detect likely renames:** a removed field and an added field with the same type and similar name or
    value (e.g. `price_total` -> `totalPrice`) are reported as "possible rename", which is breaking for
    old clients.
@@ -39,7 +57,7 @@ when it is still cheap to fix.
 ```
 ## Contract diff: <endpoint or spec> (<old version> -> <new version>)
 
-Verdict: <Breaking / Risky / Safe> - <one line>
+Verdict: <Breaking / Risky / Safe, plus N unverifiable if any> - <one line>
 
 | Path | Change | Old | New | Class | Client impact |
 (breaking first)

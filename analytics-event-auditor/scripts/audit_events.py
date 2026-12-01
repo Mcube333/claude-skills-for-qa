@@ -40,19 +40,79 @@ DEFAULT_HOSTS = ["moengage", "amplitude", "mixpanel", "segment.io", "segment.com
                  "heapanalytics", "mparticle", "netcore", "smartech"]
 
 # ---------------- PII ----------------
-PII_KEY_RULES = [
-    ("email", re.compile(r"e[-_]?mail", re.I)),
-    ("phone", re.compile(r"phone|mobile|msisdn|contact[-_]?no|whatsapp", re.I)),
-    ("name", re.compile(r"(^|[-_.])(first|last|full|user|customer)?[-_]?name$", re.I)),
-    ("address", re.compile(r"address|street|house[-_]?no|landmark", re.I)),
-    ("dob", re.compile(r"(^|[-_])dob($|[-_])|birth", re.I)),
-    ("gov_id", re.compile(r"aadhaa?r|(^|[-_])pan($|[-_])|ssn|passport|national[-_]?id", re.I)),
-    ("payment", re.compile(r"card[-_]?(no|num)|cvv|iban|account[-_]?(no|num)|upi[-_]?id|vpa", re.I)),
-    ("secret", re.compile(r"password|passwd|otp|token|secret|api[-_]?key|auth", re.I)),
-    ("precise_location", re.compile(r"^(lat|latitude|lng|lon|longitude)$", re.I)),
-]
-NOT_PII_NAME_KEYS = re.compile(r"(product|item|category|screen|page|event|campaign|plan|coupon|variant|"
-                               r"experiment|city|brand|button|tab|section|file|app|sku)[-_]?name$", re.I)
+_BOOL_PREFIX = {"is", "has", "was", "should", "can", "did", "does", "will", "enable", "enabled", "allow", "allowed"}
+_PERSON = {"first", "last", "full", "user", "customer", "middle", "sur", "given", "family", "display", "contact"}
+_NUM = {"no", "num", "number", "nbr"}
+
+
+def key_tokens(k):
+    """Split camelCase / snake_case / kebab / dotted keys into lowercase tokens."""
+    s = re.sub(r"([a-z0-9])([A-Z])", r" ", str(k))
+    s = re.sub(r"([A-Z]+)([A-Z][a-z])", r" ", s)
+    return [t for t in re.split(r"[^A-Za-z0-9]+", s.lower()) if t]
+
+
+def _adj(t, first, second):
+    """True if token `first` is directly followed by a token in `second`."""
+    return any(t[i] == first and t[i + 1] in second for i in range(len(t) - 1))
+
+
+# Each rule: (kind, predicate(tokens) -> (matched, weak)). Matching is on whole tokens, so
+# className != ssn, author != auth, is_mobile != phone, account_notification != account_no.
+def _rule_email(t): return bool({"email", "emails", "mail", "emailid"} & set(t)), False
+def _rule_phone(t):
+    s = set(t)
+    if s & {"phone", "phones", "msisdn", "telephone", "whatsapp", "cellphone"}:
+        return True, False
+    if "mobile" in s:
+        return (len(t) == 1 or _adj(t, "mobile", _NUM | {"phone", "contact"}) or _adj(t, "contact", _NUM)), False
+    return _adj(t, "contact", _NUM), False
+def _rule_name(t):
+    if t[-1] in {"firstname", "lastname", "fullname", "username", "surname", "middlename"}:
+        return True, False
+    if t[-1] == "name":
+        return (len(t) == 1 or t[-2] in _PERSON), len(t) == 1
+    return False, False
+def _rule_address(t):
+    s = set(t)
+    if s & {"ip", "mac", "url", "web", "wallet", "contract", "ipv4", "ipv6", "email"}:
+        return False, False
+    return bool(s & {"address", "street", "landmark"}) or _adj(t, "house", _NUM), True
+def _rule_dob(t): return bool({"dob", "birth", "birthday", "birthdate"} & set(t)), False
+def _rule_gov(t):
+    s = set(t)
+    return bool(s & {"aadhaar", "aadhar", "pan", "ssn", "passport", "nationalid"}) or _adj(t, "national", {"id"}), False
+def _rule_pay(t):
+    s = set(t)
+    return (bool(s & {"cvv", "iban", "vpa", "cardnumber", "cardno"}) or _adj(t, "card", _NUM)
+            or _adj(t, "account", _NUM) or _adj(t, "upi", {"id"})), False
+def _rule_secret(t):
+    s = set(t)
+    if s & {"password", "passwd", "pwd", "otp", "secret", "apikey"} or _adj(t, "api", {"key"}):
+        return True, False
+    if s & {"token", "auth"}:
+        return True, True   # weak: bare token/auth is often a public project token or a flag
+    return False, False
+def _rule_loc(t): return (len(t) == 1 and t[0] in {"lat", "latitude", "lng", "lon", "longitude"}), False
+
+
+PII_KEY_RULES = [("email", _rule_email), ("phone", _rule_phone), ("name", _rule_name), ("address", _rule_address),
+                 ("dob", _rule_dob), ("gov_id", _rule_gov), ("payment", _rule_pay), ("secret", _rule_secret),
+                 ("precise_location", _rule_loc)]
+
+
+def key_kind(k):
+    """Return (kind, weak) for a key name, or (None, False)."""
+    t = key_tokens(k)
+    if not t or t[0] in _BOOL_PREFIX:
+        return None, False
+    for kind, fn in PII_KEY_RULES:
+        ok, weak = fn(t)
+        if ok:
+            return kind, weak
+    return None, False
+
+
 PII_VALUE_RULES = [
     ("email", re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")),
     ("phone", re.compile(r"^(\+?91[-\s]?|0)?[6-9]\d{9}$")),
@@ -95,12 +155,9 @@ def pii_hits(attrs, path=""):
                 continue
             if v in (None, "", [], {}):
                 continue
-            key_kind = None
-            if not NOT_PII_NAME_KEYS.search(str(k)):
-                for kind, rx in PII_KEY_RULES:
-                    if rx.search(str(k)):
-                        key_kind = kind
-                        break
+            kk, weak = key_kind(k)
+            if isinstance(v, bool):
+                kk = None  # flags such as otp_verified / has_phone are not PII
             val_kind = None
             sv = str(v).strip()
             for kind, rx in PII_VALUE_RULES:
@@ -110,12 +167,11 @@ def pii_hits(attrs, path=""):
             digits = re.sub(r"[\s-]", "", sv)
             if not val_kind and digits.isdigit() and 13 <= len(digits) <= 19 and luhn_ok(digits):
                 val_kind = "payment"
-            if key_kind == "secret" and isinstance(v, bool):
-                key_kind = None  # e.g. otp_verified: true
-            if key_kind or val_kind:
-                hits.append({"path": p, "kind": key_kind or val_kind,
-                             "by": "key+value" if key_kind and val_kind else ("key" if key_kind else "value"),
-                             "sample": mask(v)})
+            if kk or val_kind:
+                by = "key+value" if kk and val_kind else ("key" if kk else "value")
+                # value-confirmed hits are strong evidence; key-name-only hits are noise-prone
+                sev = "critical" if by == "key+value" else ("high" if by == "value" else ("low" if weak else "medium"))
+                hits.append({"path": p, "kind": kk or val_kind, "by": by, "severity": sev, "sample": mask(v)})
     elif isinstance(attrs, list):
         for i, v in enumerate(attrs):
             hits += pii_hits(v, f"{path}[{i}]")
@@ -383,6 +439,14 @@ def name_style(n):
     return "single word/other"
 
 
+def enum_str(v):
+    """Normalise for enum comparison: True/'true'/'True' are equal. Other strings stay case-sensitive."""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    s = str(v)
+    return s.lower() if s.lower() in ("true", "false") else s
+
+
 def type_issue(expected, v):
     if v is None:
         return None
@@ -520,7 +584,7 @@ def audit(spec, events, args):
                 if ti:
                     issues[(a, ti)] += 1
                     samples.setdefault((a, ti), v)
-                if rule["allowed"] and str(v) not in rule["allowed"]:
+                if rule["allowed"] and enum_str(v) not in {enum_str(a) for a in rule["allowed"]}:
                     k = (a, f"value not in allowed set {rule['allowed']}")
                     issues[k] += 1
                     samples.setdefault(k, v)
@@ -551,6 +615,9 @@ def audit(spec, events, args):
                 note = ""
                 if h["by"] == "value" and re.search(r"(^|_)(id|no|num|number|code|ref)$|Id$", leaf):
                     note = "likely false positive (id-like key): verify"
+                    h = {**h, "severity": "low"}
+                elif h["by"] == "key":
+                    note = "key-name match only: verify the value is really personal data"
                 if where == "user" and any(x["event"] == e["name"] and x["path"] == h["path"] for x in res["pii"]):
                     continue
                 res["pii"].append({"event": e["name"], "scope": where, **h, "note": note})
@@ -639,9 +706,10 @@ def audit(spec, events, args):
     res["summary"] = {
         "events_captured": len(events), "distinct_events": len(observed), "spec_events": len(spec_names),
         "spec_found_exact": st.get("found", 0),
-        "spec_found_with_name_issue": st.get("name mismatch (case/separator)", 0) + st.get("possible rename", 0),
+        "spec_found_with_name_issue": st.get("name mismatch (case/separator)", 0),
         "spec_missing": st.get("missing", 0),
-        "coverage_pct": round(100 * (in_scope - st.get("missing", 0)) / in_scope, 1) if in_scope else None,
+        "coverage_pct": round(100 * (in_scope - st.get("missing", 0) - st.get("possible rename", 0)) / in_scope, 1) if in_scope else None,
+        "spec_possible_rename": st.get("possible rename", 0),
         "attribute_issues": len(res["attributes"]), "pii_hits": len(res["pii"]),
         "duplicate_groups": len([d for d in res["duplicates"] if d["event"] != "(note)"]),
         "unexpected_events": len(res["unexpected"]),
@@ -664,7 +732,7 @@ def to_markdown(res):
     s = res["summary"]
     L = ["# Tracking audit", "",
          f"Captured {s['events_captured']} events ({s['distinct_events']} distinct). Spec: {s['spec_events']} events, "
-         f"coverage {s['coverage_pct']}% ({s['spec_found_exact']} exact, {s['spec_found_with_name_issue']} with name issues, "
+         f"coverage {s['coverage_pct']}% ({s['spec_found_exact']} exact, {s['spec_found_with_name_issue']} with name issues, {s['spec_possible_rename']} possible renames not counted as found, "
          f"{s['spec_missing']} missing).",
          f"PII hits: {s['pii_hits']} · attribute issues: {s['attribute_issues']} · duplicate groups: {s['duplicate_groups']} · "
          f"unexpected events: {s['unexpected_events']} · expectation mismatches: {s['expectation_mismatches']}", ""]
@@ -672,7 +740,7 @@ def to_markdown(res):
         L += [f"> Note: {n}", ""]
     if res["expect"]:
         L += ["## Environment / workspace expectations", md_table(res["expect"], ["expect", "events_checked", "mismatches", "observed_values", "note"])]
-    L += ["## PII (values masked)", md_table(res["pii"], ["event", "scope", "path", "kind", "by", "sample", "note"])]
+    L += ["## PII (values masked)", md_table(res["pii"], ["event", "scope", "path", "kind", "by", "severity", "sample", "note"])]
     L += ["## Spec event coverage", md_table(res["events"], ["spec_event", "status", "observed_as", "count"])]
     L += ["## Attribute issues", md_table(res["attributes"], ["event", "observed_as", "attribute", "issue", "occurrences", "sample"])]
     L += ["## Duplicate fires", md_table(res["duplicates"], ["event", "user", "duplicate_fires", "window_s"])]
@@ -697,7 +765,7 @@ def to_xlsx(res, path):
     wb = Workbook()
     hdr_font, hdr_fill = Font(name="Arial", bold=True, color="FFFFFF"), PatternFill("solid", fgColor="1F3864")
     sheets = [("Summary", [{"metric": k, "value": v} for k, v in res["summary"].items()], ["metric", "value"]),
-              ("PII", res["pii"], ["event", "scope", "path", "kind", "by", "sample", "note"]),
+              ("PII", res["pii"], ["event", "scope", "path", "kind", "by", "severity", "sample", "note"]),
               ("Event Coverage", res["events"], ["spec_event", "status", "observed_as", "count"]),
               ("Attribute Issues", res["attributes"], ["event", "observed_as", "attribute", "issue", "occurrences", "sample"]),
               ("Duplicates", res["duplicates"], ["event", "user", "duplicate_fires", "window_s"]),
@@ -747,6 +815,10 @@ def main():
     if not events:
         sys.exit("No events extracted. Check --hosts for HAR files, or --name-key/--attr-key for custom payloads.")
     res = audit(spec, events, args)
+    try:  # avoid UnicodeEncodeError on Windows cp1252 consoles
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError, OSError):
+        pass
     print(to_markdown(res))
     if args.json:
         with open(args.json, "w", encoding="utf-8") as fh:

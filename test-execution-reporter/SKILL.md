@@ -15,7 +15,9 @@ the numbers honest.
    automation) Flaky / passed on retry. Break down by whatever dimensions exist: feature area,
    platform, variant, priority, suite. Never drop "not run" from the denominator silently; report
    pass rate both of executed and of planned.
-2. **Classify failures.** For each failed or blocked case, decide: product bug (link the ticket if
+2. **Count must-test cases strictly.** A Blocked or Not-run must-test (P1) case is **not passed**: it counts
+   against the must-test pass rate and is listed under Not covered. Only executed-and-passed counts as passed.
+   **Classify failures.** For each failed or blocked case, decide: product bug (link the ticket if
    known), test/script issue, environment/data issue, or unknown. Only product bugs count against
    release quality, but the others must be listed because they reduce real coverage.
 3. **List blockers.** Open defects found by this run, by severity/priority, with status (open, fixed,
@@ -31,7 +33,7 @@ the numbers honest.
 ### 1. Report (default)
 
 ```
-## Test execution report: <feature / release> | <env> | <date range>
+## Test execution report: <feature / release> | Build/version: <build no, commit or app version> | <env> | <date range>
 
 Recommendation: <Go / Go with known issues / No-go> - <one-line reason>
 
@@ -54,7 +56,7 @@ Next steps: <retest, fixes needed, owners, dates>
 Short, scannable, no tables (chat apps render them badly):
 
 ```
-QA update - <feature> (<env>)
+QA update - <feature> (<env>, build <version>)
 Status: <Go / Go with known issues / No-go>
 Executed <x>/<planned> | Passed <p> | Failed <f> | Blocked <b>
 Blockers: <ID - one line> (or "none")
@@ -64,11 +66,15 @@ Report: <link>
 ```
 
 ### 3. Email version (on request)
-Subject line with status, then the recommendation paragraph, the summary numbers, blockers and a link.
+Subject line with status and build/version, then the recommendation paragraph, the summary numbers, blockers and a link.
 
 ## Rules
 
 - Numbers must add up; recheck totals before writing.
-- Do not call a release "Go" with open Critical/P1 product bugs unless the user says a named person accepted them.
-- Flaky passes are reported as passes but counted and named, because they hide risk.
+- **Severity vs priority:** severity = how badly the defect hurts users or data; priority = how soon it
+  should be fixed. **Severity governs go/no-go** (an open Critical-severity product bug blocks); priority
+  only orders the fixes. If the team tracks only priority, treat P1 as Critical. Do not call a release
+  "Go" with an open Critical/P1 product bug unless the user says a named person accepted it.
+- Flaky passes are reported as passes but counted and named, because they hide risk. Apply the flaky
+  thresholds in `references/go-no-go.md`; they can flip the recommendation.
 - Keep customer data, credentials and internal hostnames out of anything meant for wide channels.

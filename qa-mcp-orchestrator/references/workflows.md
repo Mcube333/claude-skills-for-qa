@@ -124,9 +124,19 @@ All workflows are read-only until the user approves a specific write.
    with: why, source, maturity, auth model, runtime, permissions requested, risks.
 4. Give exact setup steps/config for that host, but do not run or change config until
    approved. Never ask for API keys in chat; use OAuth or env vars/secret managers.
-   Include Windows PowerShell variants for local setup.
+   Include Windows PowerShell variants for local setup (see below).
 5. After approval, connect one server at a time and verify with a harmless read.
 6. Report: connected-and-verified · connected-not-authenticated · failed · not attempted.
+
+### Windows PowerShell variants (placeholders in <>; the user runs them, not you)
+
+- Check runtimes: `node --version; npx --version; docker --version`
+- Secrets: the user sets them, never pasted in chat. `[Environment]::SetEnvironmentVariable("<NAME>", "<value>", "User")`, then restart the host app so it sees the variable. Read back with `[Environment]::GetEnvironmentVariable("<NAME>", "User")` only to check it is set, not to print it.
+- Claude Code, remote server: `claude mcp add --transport http <name> <server-url>`
+- Claude Code, local stdio server on native Windows (npx needs the cmd wrapper): `claude mcp add <name> -- cmd /c npx -y <package>`; verify with `claude mcp list`.
+- Config files (JSON `mcpServers` block): Claude Desktop `$env:APPDATA\Claude\claude_desktop_config.json`; Cursor `$env:USERPROFILE\.cursor\mcp.json`; VS Code `.vscode\mcp.json` in the workspace. For npx servers use `"command": "cmd", "args": ["/c", "npx", "-y", "<package>"]`. Back up the file first: `Copy-Item <file> "<file>.bak"`.
+- If a server fails to start: run the same command in a terminal to see the error, and check PATH and the Node version.
+- Use forward slashes or double backslashes inside JSON paths.
 
 ---
 

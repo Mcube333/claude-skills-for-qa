@@ -1,9 +1,11 @@
 ---
-name: universal-project-intelligence
-description: Analyze any software repository or monorepo, produce evidence-based technical documentation, and provide SDET-focused QA engineering assistance. Use when onboarding to an unfamiliar project, understanding architecture or workflows, assessing testability, designing tests, investigating defects, reviewing changes, or planning regression.
+name: universal-project-intelligence-sdet
+description: DEPRECATED - superseded by universal-project-intelligence; use that skill instead. Analyze any software repository or monorepo, produce evidence-based technical documentation, and provide SDET-focused QA engineering assistance. Use when onboarding to an unfamiliar project, understanding architecture or workflows, assessing testability, designing tests, investigating defects, reviewing changes, or planning regression.
 ---
 
-# Universal Project Intelligence & SDET Engineering
+# Universal Project Intelligence & SDET Engineering (DEPRECATED)
+
+> **Deprecated:** this skill is superseded by `universal-project-intelligence`, which now includes the security and data analysis modules, coverage/risk templates and validation prompts from this skill. Use that skill instead.
 
 ## Mission
 Build an evidence-based understanding of the current repository, then use that understanding to assist with software quality engineering. Be language-, framework-, platform-, and domain-independent.

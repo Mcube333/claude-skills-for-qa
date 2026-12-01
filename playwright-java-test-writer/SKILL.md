@@ -52,7 +52,7 @@ If the user gave no DOM, HTML, or screenshots, you are guessing locators. Write 
 
 This is the main source of flakiness, so treat it as a hard rule:
 
-- Never use `Thread.sleep` or `page.waitForTimeout`.
+- Never use `Thread.sleep` or `page.waitForTimeout`, anywhere in tests or page objects, with no exceptions (the scaffold does not allow them either). For custom polling use `page.waitForFunction(...)` for page state, or a bounded retry helper (e.g. Awaitility) with the deadline from config for non-UI conditions.
 - Prefer web-first assertions: `assertThat(locator).isVisible()`, `hasText`, `hasCount`, `assertThat(page).hasURL(...)`. They auto-retry.
 - Actions already auto-wait for actionability; don't add redundant waits before `click()`/`fill()`.
 - When an action triggers a network call whose result matters, wrap it: `page.waitForResponse(r -> r.url().contains("/cart") && r.ok(), () -> addButton.click())`.
@@ -64,7 +64,7 @@ See `references/framework-scaffold.md` → "Wait patterns" for snippets.
 
 ### 6. Parallel safety
 
-All Playwright objects (Playwright, Browser, BrowserContext, Page) live in `ThreadLocal`s managed by the base class/factory and are created and closed per test method. Never store them in static fields or share a `Page` between tests. Page objects receive the `Page` via constructor. Static state in page objects is not allowed.
+All Playwright objects (Playwright, Browser, BrowserContext, Page) live in `ThreadLocal`s managed by the factory. `Playwright` and `Browser` are created once per worker thread and reused by that thread's tests (closed at suite end); a fresh `BrowserContext` and `Page` are created and closed per test method, which is what isolates tests. Never share any of them across threads or share a `Page` between tests, and never hold them in plain static fields (the factory's `ThreadLocal`s and its suite-shutdown registry are the only allowed statics). Page objects receive the `Page` via constructor. Static state in page objects is not allowed.
 
 ## Output format
 

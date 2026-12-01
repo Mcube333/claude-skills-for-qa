@@ -36,7 +36,7 @@ apps/            (gitignored .apk/.app/.ipa)
   <dependency>
     <groupId>io.appium</groupId>
     <artifactId>java-client</artifactId>
-    <version>9.3.0</version> <!-- brings a compatible Selenium -->
+    <version>9.3.0</version> <!-- brings a compatible Selenium; check Maven Central for the latest release and match it to your Appium server -->
   </dependency>
   <dependency>
     <groupId>org.testng</groupId>
@@ -65,12 +65,50 @@ ios.app=apps/MyApp.app
 ios.bundleId=com.example.app
 ios.platformVersion=17.5
 explicitWaitSec=15
-android.autoGrantPermissions=true   # set false (-D) for tests that verify permission dialogs
+# set android.autoGrantPermissions=false (-D) for tests that verify permission dialogs
+android.autoGrantPermissions=true
 noReset=false
 newCommandTimeoutSec=120
 ```
 
-ConfigReader: same pattern as any Java framework — load properties from classpath, let `-Dkey=value` override.
+Never put an inline `# comment` after a `.properties` value: it becomes part of the value (`getBool` would then see `true   # set false...` and silently return false). Comments go on their own line.
+
+ConfigReader: load properties from the classpath, let `-Dkey=value` override, and expose typed getters (`DriverFactory` and `BaseScreen` below use `getInt`/`getBool`):
+
+```java
+package com.example.config;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.Properties;
+
+public final class ConfigReader {
+    private static final Properties PROPS = load();
+
+    private ConfigReader() {}
+
+    private static Properties load() {
+        Properties p = new Properties();
+        try (InputStream in = ConfigReader.class.getClassLoader().getResourceAsStream("config.properties")) {
+            if (in == null) throw new IllegalStateException("config.properties not found on classpath");
+            p.load(in);
+        } catch (IOException e) {
+            throw new IllegalStateException("Cannot read config.properties", e);
+        }
+        return p;
+    }
+
+    public static String get(String key) {
+        String v = System.getProperty(key, PROPS.getProperty(key));
+        if (v == null) throw new IllegalStateException("Missing config key: " + key);
+        return v.trim();
+    }
+
+    public static int getInt(String key) { return Integer.parseInt(get(key)); }
+
+    public static boolean getBool(String key) { return Boolean.parseBoolean(get(key)); }
+}
+```
 
 ## 4. DriverFactory (ThreadLocal)
 
@@ -109,6 +147,8 @@ public final class DriverFactory {
                         .setPlatformVersion(ConfigReader.get("ios.platformVersion"))
                         .setWdaLocalPort(port)
                         .setNewCommandTimeout(cmdTimeout);
+                // Real devices additionally need signing: opts.setXcodeOrgId("<team id>").setXcodeSigningId("iPhone Developer");
+                // Optional: opts.setAutoAcceptAlerts(true) dismisses permission/system alerts, but hides tests that verify those alerts.
                 driver = new IOSDriver(server, opts);
             } else {
                 UiAutomator2Options opts = new UiAutomator2Options()
@@ -196,6 +236,8 @@ import io.appium.java_client.AppiumDriver;
 import io.appium.java_client.pagefactory.AppiumFieldDecorator;
 import org.openqa.selenium.Dimension;
 import org.openqa.selenium.StaleElementReferenceException;
+import org.openqa.selenium.TimeoutException;
+import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.WebElement;
 import org.openqa.selenium.interactions.PointerInput;
 import org.openqa.selenium.interactions.Sequence;
@@ -228,19 +270,51 @@ public abstract class BaseScreen {
     protected void waitGone(WebElement el) { wait.until(ExpectedConditions.invisibilityOf(el)); }
     protected String textOf(WebElement el) { return visible(el).getText(); }
 
+    /**
+     * Waits for the FULL explicitWaitSec when the element is absent, so a "not shown" check costs 15 s.
+     * Use the short-timeout overload below for optional or negative checks.
+     */
     public boolean isDisplayed(WebElement el) {
         try { return visible(el).isDisplayed(); } catch (Exception e) { return false; }
     }
+
+    /** Short-timeout variant for optional UI (promo banner, rating dialog) and "should not be shown" checks. */
+    public boolean isDisplayed(WebElement el, Duration timeout) {
+        try {
+            return new WebDriverWait(driver, timeout).until(ExpectedConditions.visibilityOf(el)).isDisplayed();
+        } catch (TimeoutException e) {
+            return false;
+        }
+    }
+
+    /**
+     * List fields (List<WebElement>) are resolved on every access and, with the zero lookup timeout
+     * above, return an EMPTY list instantly if the screen is still rendering. Always go through this helper
+     * for the first access to a list after navigation. The list proxy re-queries on each call, so the
+     * returned list is also fresh.
+     */
+    protected List<WebElement> waitForElements(List<WebElement> els) { return waitForElements(els, 1); }
+
+    protected List<WebElement> waitForElements(List<WebElement> els, int minCount) {
+        wait.until((WebDriver d) -> els.size() >= minCount);
+        return els;
+    }
+
+    /** Escape for a double-quoted UiSelector string. */
+    private static String uiSelectorEscape(String s) { return s.replace("\\", "\\\\").replace("\"", "\\\""); }
+
+    /** Escape for a single-quoted iOS NSPredicate string. */
+    private static String predicateEscape(String s) { return s.replace("\\", "\\\\").replace("'", "\\'"); }
 
     /** Scroll until an element with visible text is on screen. */
     protected void scrollToText(String text) {
         if (DriverFactory.isIOS()) {
             driver.executeScript("mobile: scroll", Map.of(
-                    "direction", "down", "predicateString", "label == '" + text + "'"));
+                    "direction", "down", "predicateString", "label == '" + predicateEscape(text) + "'"));
         } else {
             driver.findElement(AppiumBy.androidUIAutomator(
                     "new UiScrollable(new UiSelector().scrollable(true))"
-                            + ".scrollIntoView(new UiSelector().text(\"" + text + "\"))"));
+                            + ".scrollIntoView(new UiSelector().text(\"" + uiSelectorEscape(text) + "\"))"));
         }
     }
 
@@ -259,27 +333,64 @@ public abstract class BaseScreen {
 }
 ```
 
-`ExpectedConditions.visibilityOf` on a PageFactory proxy is fine: WebDriverWait ignores `NotFoundException` while polling.
+`ExpectedConditions.visibilityOf` on a PageFactory proxy is fine: WebDriverWait ignores `NotFoundException` while polling. Single-element fields therefore wait correctly even with `Duration.ZERO` in the decorator, but `List<WebElement>` fields do not: an empty match is not an exception, so `list.size()` / `list.get(0)` right after a navigation sees an empty or partial list. Use `waitForElements(list)` (or `waitForElements(list, n)`) for the first read, e.g. `waitForElements(productCards).get(0).click()`.
 
 ## 7. testng-android.xml (parallel devices)
+
+`parallel="tests"` runs each `<test>` block on its own thread, and each block carries its own device parameters. For this to SPEED UP the run, the blocks must contain different tests (shards). If both blocks list the same package, every test runs once per device: that is a device-compatibility run, not parallelism, so it must be intentional and named as such.
 
 ```xml
 <!DOCTYPE suite SYSTEM "https://testng.org/testng-1.0.dtd">
 <suite name="Android" parallel="tests" thread-count="2">
-  <test name="Pixel-7">
+  <!-- Sharded: each device runs a DIFFERENT half of the suite -->
+  <test name="Pixel-7-shard-1">
     <parameter name="platform" value="android"/>
     <parameter name="udid" value="emulator-5554"/>
     <parameter name="port" value="8200"/>
-    <packages><package name="com.example.tests.*"/></packages>
+    <classes>
+      <class name="com.example.tests.login.LoginTest"/>
+      <class name="com.example.tests.cart.CartTest"/>
+    </classes>
   </test>
-  <test name="Pixel-4">
+  <test name="Pixel-4-shard-2">
     <parameter name="platform" value="android"/>
     <parameter name="udid" value="emulator-5556"/>
     <parameter name="port" value="8201"/>
-    <packages><package name="com.example.tests.*"/></packages>
+    <classes>
+      <class name="com.example.tests.checkout.CheckoutTest"/>
+      <class name="com.example.tests.profile.ProfileTest"/>
+    </classes>
   </test>
 </suite>
 ```
+
+For a compatibility matrix (same tests on every device), keep the same `<packages>`/`<classes>` in each block and name the suite "Android-compat" so the duplication is clear.
+
+Balanced sharding by hand drifts as tests are added. For automatic balancing, use a device pool: one `<test>` with `parallel="methods" thread-count="<number of devices>"`, and `BaseTest.setUp` borrows a free device instead of reading `udid`/`port` parameters:
+
+```java
+public final class DevicePool {
+    public record Device(String udid, int port) {}
+
+    private static final BlockingQueue<Device> FREE = new LinkedBlockingQueue<>(List.of(
+            new Device("emulator-5554", 8200), new Device("emulator-5556", 8201)));   // load from config in real use
+    private static final ThreadLocal<Device> HELD = new ThreadLocal<>();
+
+    public static Device acquire() throws InterruptedException {
+        Device d = FREE.poll(5, TimeUnit.MINUTES);
+        if (d == null) throw new IllegalStateException("No free device within 5 minutes");
+        HELD.set(d);
+        return d;
+    }
+
+    public static void release() {
+        Device d = HELD.get();
+        if (d != null) { HELD.remove(); FREE.add(d); }
+    }
+}
+```
+
+`setUp` calls `DevicePool.acquire()` and passes `d.udid()`/`d.port()` to `DriverFactory.start`; `tearDown` calls `DevicePool.release()` in the `finally` after `DriverFactory.stop()`. Keep `thread-count` equal to the number of devices.
 
 `port` is `systemPort` for Android and `wdaLocalPort` for iOS; it must be unique per parallel device.
 
@@ -290,7 +401,7 @@ public abstract class BaseScreen {
 | Scroll to text | `AppiumBy.androidUIAutomator("new UiScrollable(...).scrollIntoView(new UiSelector().text(\"X\"))")` | `executeScript("mobile: scroll", Map.of("direction","down","predicateString","label == 'X'"))` |
 | Swipe in element | `executeScript("mobile: swipeGesture", Map.of("elementId", ((RemoteWebElement) el).getId(), "direction","left","percent",0.75))` | `executeScript("mobile: swipe", Map.of("elementId", ((RemoteWebElement) el).getId(), "direction","left"))` |
 | Long press | `executeScript("mobile: longClickGesture", Map.of("elementId", id, "duration", 1500))` | `executeScript("mobile: touchAndHold", Map.of("elementId", id, "duration", 1.5))` |
-| Back | `((AndroidDriver) driver).pressKey(new KeyEvent(AndroidKey.BACK))` | tap the nav bar back button |
+| Back | `((AndroidDriver) driver).pressKey(new KeyEvent(AndroidKey.BACK))` (imports `io.appium.java_client.android.nativekey.KeyEvent` and `io.appium.java_client.android.nativekey.AndroidKey`) | tap the nav bar back button |
 | Hide keyboard | `((AndroidDriver) driver).hideKeyboard()` | tap a "Done"/return key or outside the field |
 | Deep link | `driver.get("myapp://path")` or `executeScript("mobile: deepLink", Map.of("url", "...", "package", pkg))` | `executeScript("mobile: deepLink", Map.of("url","...","bundleId", id))` |
 | Cross-platform swipe | W3C `PointerInput` sequence (BaseScreen.swipeUp) | same |

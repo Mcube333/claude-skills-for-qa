@@ -1,6 +1,6 @@
 ---
 name: regression-scope-planner
-description: Decide what to regression-test for a release, hotfix or pull request, based on risk instead of "run everything". Takes a PR diff, list of changed files, commit log, release notes, Jira/Linear ticket list or a plain description of what changed, maps each change to impacted features and user flows (including indirect impact through shared components, APIs, data and config), ranks them by risk, and produces a prioritised regression plan - must-test, should-test, safe-to-skip with reasons - plus which automated suites to run and what needs manual or exploratory testing. Use this whenever the user asks "what should I test for this release/PR/hotfix", "regression scope", "impact analysis", "what areas are affected", "we have only X hours to test", shares a diff or release notes and wants a test plan, or needs to justify a reduced regression to a manager - even if they don't say "regression".
+description: Decide what to regression-test for a release, hotfix or pull request based on risk instead of "run everything". Takes a PR diff, changed files, commit log, release notes, ticket list or a plain description of change, maps each change to impacted features and flows (including indirect impact via shared components, APIs, data and config), scores risk, and produces a prioritised plan: must-test, should-test, safe-to-skip with reasons, which automated suites to run, what needs manual or exploratory testing, and effort. Use when the user asks "what should I test for this release/PR/hotfix", "regression scope", "impact analysis", "we have only X hours to test", or needs to justify a reduced regression. Not for writing test cases from a PRD or for executing tests.
 ---
 
 # Regression Scope Planner
@@ -35,7 +35,7 @@ If the only input is a short description, still produce a plan, and list the ass
 4. **Bucket the areas:**
    - **Must test** - high risk; blocks release if it fails.
    - **Should test** - medium risk; test if time allows, or cover with automation.
-   - **Safe to skip** - low risk; state why (untouched, covered by green automation, UI-only text change, etc.).
+   - **Safe to skip / smoke only** - low risk; state why (untouched, covered by green automation, UI-only text change, etc.).
 5. **Map to execution.** For each must/should area say how it is covered: which automated suite or
    tag to run, what needs manual or exploratory testing, what needs specific test data, devices or
    accounts. Fit the plan into the user's time budget; if it doesn't fit, say what to drop first.
@@ -51,11 +51,21 @@ Score each impacted area 1-3 on each factor, then multiply Likelihood x Impact (
 - **Impact if broken:** money (payments, pricing, orders), access (login, sign-up), data integrity,
   legal/privacy, number of users, running experiments, hard-to-revert releases (mobile apps). (1 low - 3 high)
 
-7-9 = Must test, 4-6 = Should test, 1-3 = Safe to skip (unless the user has a reason to include it).
+Possible products are 1, 2, 3, 4, 6, 9. Bands: **6-9 Must test**, **3-4 Should test**,
+**1-2 Skip, or a smoke check only** (unless the user has a reason to include it).
 
-Always put these in Must test when they are touched directly or indirectly: payment and checkout,
-pricing and totals, login/session, data migrations, anything that writes or deletes user data,
-privacy and analytics payloads.
+High-stakes areas (payment and checkout, pricing and totals, login/session, data migrations, anything
+that writes or deletes user data, privacy and analytics payloads) are Must test when the change
+touches them **directly**. When they are only **indirectly** touched, they are Must only if
+Impact = 3 and Likelihood >= 2; otherwise let the score decide (usually a smoke check). This stops one
+shared helper from pulling every money flow into Must.
+
+## Effort sizing
+
+Give a rough estimate so the plan can be checked against the time budget: Must areas x (manual
+~15-30 min per area per platform; automated = suite run time plus triage), plus ~20% for retesting
+fixes. These are rules of thumb; replace them with the team's own numbers. If over budget, drop
+Should items with the lowest score first and say so.
 
 ## Output format
 

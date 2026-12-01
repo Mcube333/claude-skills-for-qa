@@ -19,9 +19,16 @@
 5. Design: "Your team releases weekly and regression takes three days. What would you change?"
 6. Behavioural: "Tell me about a bug you found that others missed. What was the impact?"
 
-Placement:
-- Weak on 1-2 → L0.
-- Solid on 1-2, weak on 3-4 → L1.
-- Solid on 1-4, generic on 5 → L2.
-- Solid on 1-5 with trade-offs and numbers → L3.
-- Answers 5-6 with strategy, people and business impact → L4.
+Placement (Q6 is used at every level: it shows ownership and impact):
+- Weak on 1-2 → L0. Q6 can be a college project or a manual-testing find.
+- Solid on 1-2, weak on 3-4 → L1. Q6 names a concrete bug and how it was found.
+- Solid on 1-4, generic on 5 → L2. Q6 states a measurable impact.
+- Solid on 1-5 with trade-offs and numbers → L3. Q6 shows influence on developers/PMs, not just finding the bug.
+- Answers 5-6 with strategy, people and business impact → L4. Q6 is about a decision, a team or a system, not one bug.
+
+Uneven answers (common): place at the **lowest level where all the needed questions are solid**, say so,
+and name the strengths and gaps separately (e.g. "L1 overall: strong automation, weak fundamentals; fix
+fundamentals first"). A vague Q6 caps the level at L1-L2 even when 1-5 are good, because there is no
+evidence of impact; ask one follow-up ("what changed afterwards?") before capping. If the user sits
+between two levels, ask one extra question from the higher level and place by that answer. Re-place after
+the first mock if the evidence disagrees.

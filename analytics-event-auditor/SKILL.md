@@ -26,7 +26,7 @@ Prefer, in order: what the user provides → a connected analytics connector/MCP
 
 If one route fails (e.g. API returns 401/403), say so in one line and switch to the next route instead of stopping.
 
-Know which **environment/workspace** the events should be in (test vs production project, app id, API key, data center) and pass it to the script with `--expect`, because events landing in the wrong workspace is a common and easily missed bug.
+Know which **environment/workspace** the events should be in (test vs production project, app id, API key, data center) and pass it to the script with `--expect`, because events landing in the wrong workspace is a common and easily missed bug. If the script reports `key not found in any event/context` for an `--expect` key, that is itself a finding: the key is not being sent at all (or lives under a different name), so the environment could not be verified. Do not read "0 mismatches" as a pass in that case.
 
 Mask PII when quoting events anywhere in the reply (the script already masks values in its output).
 
@@ -40,7 +40,7 @@ python scripts/audit_events.py --spec spec.csv --events capture.har [more files.
 
 Inputs it understands: HAR (extracts analytics requests: JSON, form-encoded, base64 batches, GA4 query params), JSON exports (Segment, Amplitude, Mixpanel, generic arrays), CSV exports (an event-name column plus attribute columns or a JSON properties column). See `references/payload-formats.md` if a format isn't picked up; `--name-key` and `--attr-key` override the field names.
 
-It reports: spec coverage per event (found / missing / name mismatch), attribute issues (missing required, extra, wrong type, value not in enum, empty/null), PII hits (by key name and by value pattern, with masked samples), duplicate fires within the window, out-of-order flow, expectation mismatches (`--expect`), unexpected events not in the spec, and casing/style inconsistencies.
+It reports: spec coverage per event (found / missing / name mismatch / possible rename; `coverage_pct` counts only exact and case/separator matches, so possible renames are not counted as found until you confirm them; enum checks treat `true`/`True`/boolean `true` as equal but are otherwise case-sensitive), attribute issues (missing required, extra, wrong type, value not in enum, empty/null), PII hits (by key name and by value pattern, with masked samples), duplicate fires within the window, out-of-order flow, expectation mismatches (`--expect`), unexpected events not in the spec, and casing/style inconsistencies.
 
 ## 4. Review what the script can't judge
 
@@ -50,7 +50,7 @@ It reports: spec coverage per event (found / missing / name mismatch), attribute
 - **Rename vs new event**: a near-match name (`couponApplied` vs `coupon_applied`) is usually the same event shipped under a different name. Report it as a naming mismatch, not as one missing + one unexpected.
 - **Per-platform differences**: run per platform (`--platform`) or compare platforms side by side; differences across iOS/Android/web for the same event are common.
 - **Flat CSV exports lose types**: the script coerces values and adds a note; don't report type issues from a CSV as confirmed. Ask for a HAR/proxy capture when types matter.
-- **PII false positives**: value-only hits on id-like keys (`order_id`) are marked "likely false positive"; say so explicitly rather than dropping or escalating them.
+- **PII false positives**: key names are matched on whole tokens (camelCase/snake_case split), but **key-only hits can still be noise** (e.g. a bare `token` is often a public project token, `name` may be a product). Hits carry a severity: `critical` = key and value both look like PII, `high` = value pattern only, `medium`/`low` = key name only. Verify key-only hits against the real value before reporting them as PII; value-only hits on id-like keys (`order_id`) are marked "likely false positive". Say so explicitly rather than dropping or escalating them.
 - **Volumes**: if dashboard access exists, a 30-day count per platform per event quickly shows platforms where an event never fires. Zero on one platform and thousands on another = platform-specific bug.
 
 ## 5. Report

@@ -36,7 +36,7 @@
 | `driver.execute_script("mobile: scroll", {...})` | `driver.executeScript("mobile: scroll", Map.of(...))` |
 | `driver.get_screenshot_as_png()` | `driver.getScreenshotAs(OutputType.BYTES)` |
 | `driver.page_source` | `driver.getPageSource()` |
-| `driver.press_keycode(4)` | `((AndroidDriver) driver).pressKey(new KeyEvent(AndroidKey.BACK))` |
+| `driver.press_keycode(4)` | `((AndroidDriver) driver).pressKey(new KeyEvent(AndroidKey.BACK))` (imports `io.appium.java_client.android.AndroidDriver`, `io.appium.java_client.android.nativekey.KeyEvent`, `io.appium.java_client.android.nativekey.AndroidKey`) |
 | `driver.terminate_app(pkg)` / `activate_app` | `((InteractsWithApps) driver).terminateApp(pkg)` / `activateApp(pkg)` |
 | `el.text` / `el.get_attribute("x")` | `el.getText()` / `el.getAttribute("x")` |
 | `assert a == b` | `Assert.assertEquals(actual, expected, "message")` (note TestNG order: actual, expected) |
@@ -106,6 +106,7 @@ public String errorMessage() { return textOf(errorText); } // waits for visibili
 
 ```java
 // LoginTest.java (excerpt)
+// imports: static org.testng.Assert.assertTrue, org.testng.annotations.DataProvider/Test, io.qameta.allure.*
 @DataProvider(name = "loginErrors")
 public static Object[][] loginErrors() {
     return new Object[][] {

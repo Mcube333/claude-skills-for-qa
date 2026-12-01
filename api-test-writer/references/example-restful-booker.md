@@ -245,7 +245,7 @@ public class BookingTest extends BaseApiTest {
 
     @Test(dataProvider = "missingRequired", description = "Missing required field is rejected")
     @Story("Create - validation") @Severity(SeverityLevel.NORMAL)
-    @Issue("API returns 500 instead of 4xx for missing fields")
+    @Description("Known defect: API returns 500 instead of 4xx for missing fields. Replace with @Issue(\"<TICKET-KEY>\") once a tracker ticket exists.")
     public void shouldRejectMissingRequiredField(String field) {
         // Documents current behaviour (500). Should be 400; switch the matcher when fixed.
         client.create(BookingData.without(field)).then().statusCode(500);
@@ -258,5 +258,5 @@ Sample guest name replaced with generated data; credentials read from config/env
 
 ### Needs verification
 - Schemas inferred from one sample: optionality of `additionalneeds` and date format unconfirmed.
-- Validation tests assert the current 500 (server error) and are tagged with `@Issue`; decide whether your suite should fail on it (strict) or document it (as here).
+- Validation tests assert the current 500 (server error) and are documented with `@Description` (use `@Issue("<ticket key>")` once a defect exists in your tracker; `@Issue` takes a key, not free text); decide whether your suite should fail on it (strict) or document it (as here).
 - Delete-of-unknown-id status not tested (behaviour undocumented).

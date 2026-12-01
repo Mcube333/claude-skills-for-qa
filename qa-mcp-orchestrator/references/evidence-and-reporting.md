@@ -43,6 +43,28 @@ Next diagnostic step:
 Recommended owner / severity:
 ```
 
+### Worked example (filled triage note; illustrative values)
+
+```
+Summary: Coupon discount not applied on the order summary after the cart total changes (web)
+Verdict: Product bug
+Env / build / platform / variant: Staging | web build 2024.11.3 | Chrome (latest) | Variant B
+Repro steps:
+  1. Log in as the QA account with a cart worth 50.00.
+  2. Apply coupon "SAVE10"; the discount row shows -5.00.
+  3. Increase an item quantity so the total becomes 80.00.
+Expected / Actual: Discount recalculated to -8.00 (PRD 4.2) / discount row still -5.00, total 75.00
+Evidence:
+  FACT: screenshot cart_after_qty.png shows -5.00 and 75.00 (staging, 14:02)
+  FACT: POST /cart/recalculate response (request id <req-id>) returns discount 5.00, status 200
+  FACT: read-only DB check of cart <cart-id>: discount_amount = 5.00, updated after the change
+Hypotheses (ranked):
+  H1: discount is cached per cart and not invalidated on quantity change (supports: stale value in API and DB; against: none)
+  H2: percentage vs fixed-amount rule misconfigured for this coupon (against: coupon rule shows 10 percent)
+Next diagnostic step: repeat with a second coupon and on mobile web to confirm scope
+Recommended owner / severity: Cart/pricing backend | Major (wrong amount shown before payment)
+```
+
 ## Bug draft
 
 ```

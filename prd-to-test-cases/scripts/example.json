@@ -1,0 +1,65 @@
+{
+  "$comment": "Worked example input for build_workbook.py (not a formal schema). Only 'test_cases' is required. Allowed values: finding type = Contradiction | PRD-Design mismatch | Gap | Ambiguity | Risk; severity = High | Medium | Low; priority = P0 | P1 | P2 | P3; automation starts with Yes, No or Later, optionally followed by ' - reason'; test-case status = Not Run | Pass | Fail | Blocked | Skipped (defaults to Not Run, or Blocked when blocked_by is set and expected contains 'TBD'); finding status = Open | Answered | Closed; finding 'answer' = free text shown in the 'Answer / Resolution' column once the question is resolved.",
+  "meta": {
+    "feature": "Cart coupons",
+    "version": "PRD v1.3 / Figma 2024-06-10",
+    "author": "QA",
+    "sources": ["PRD: Cart Coupons v1.3", "Figma: Cart - Coupons (frames 12-18)"],
+    "platforms": ["iOS", "Android", "mWeb", "Web"],
+    "notes": "Free text shown on the Summary sheet"
+  },
+  "requirements": [
+    {"id": "REQ-01", "source": "PRD §3.1", "text": "User can apply one coupon code on the cart page", "implicit": false},
+    {"id": "REQ-02", "source": "PRD §3.2", "text": "Coupon code field accepts alphanumeric codes up to the maximum length", "implicit": false}
+  ],
+  "findings": [
+    {
+      "id": "F-01",
+      "type": "Contradiction",
+      "severity": "High",
+      "source": "PRD §3.2 vs PRD §6 table",
+      "description": "Max coupon length is 10 in §3.2 but 12 in §6",
+      "question": "Is the max coupon code length 10 or 12?",
+      "owner": "PM",
+      "impacted_cases": ["TC-002"],
+      "status": "Open",
+      "answer": ""
+    }
+  ],
+  "test_cases": [
+    {
+      "id": "TC-001",
+      "module": "Coupon",
+      "title": "Apply valid coupon on eligible cart shows discount and updated total",
+      "req_ids": ["REQ-01"],
+      "type": "Functional",
+      "priority": "P0",
+      "platforms": ["iOS", "Android", "mWeb", "Web"],
+      "preconditions": "Logged in; cart total $24.99",
+      "test_data": "Coupon: SAVE500",
+      "steps": ["Open cart", "Enter SAVE500 in coupon field", "Tap Apply"],
+      "expected": "Discount line '-$5.00' shown; total $19.99; field shows applied state with Remove",
+      "automation": "Yes",
+      "blocked_by": [],
+      "status": "Not Run",
+      "notes": ""
+    },
+    {
+      "id": "TC-002",
+      "module": "Coupon",
+      "title": "Coupon code at maximum length is accepted",
+      "req_ids": ["REQ-02"],
+      "type": "Boundary",
+      "priority": "P1",
+      "platforms": ["Web"],
+      "preconditions": "Logged in; cart has one item",
+      "test_data": "Code with 12 alphanumeric characters (limit assumed 12, confirm F-01)",
+      "steps": ["Open cart", "Enter the 12-character code", "Tap Apply"],
+      "expected": "Code is accepted without a length error (assumed, confirm F-01)",
+      "automation": "Later - limit unconfirmed",
+      "blocked_by": ["F-01"],
+      "status": "Not Run",
+      "notes": ""
+    }
+  ]
+}

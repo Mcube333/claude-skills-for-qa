@@ -81,6 +81,13 @@ Notes: <impact on users or revenue, workaround if any, related tickets>
 2. Each ticket in a fenced block in the template above, ready to paste.
 3. "Open questions" list (only if anything is missing).
 4. If the user asked for a sheet or a bulk import, also offer a CSV with columns:
-   Summary, Description, Issue Type, Priority, Labels, Components, Environment.
+   Summary, Description, Issue Type, Priority, Labels, Components, Environment. The template has no
+   separate columns for steps, expected and actual, so put them inside Description (with the
+   preconditions, reproducibility, severity reason and evidence). Map severity to the tracker's field
+   or a label if it has no Severity column.
+
+Tracker formatting differs: Jira uses wiki markup or ADF (`h3.`, `#` numbered lists; the newer editor
+accepts Markdown), GitHub and Linear use Markdown, Azure DevOps has separate Repro Steps and System Info
+fields. Keep the template content the same and say which format you used or ask if unsure.
 
 For examples of good and bad reports, read `references/examples.md` when you are unsure how much detail to include.

@@ -20,6 +20,7 @@ src/test/java/com/example/api/
 src/test/resources/
   config.properties
   schemas/<resource>/<name>.json
+  schemas/common/error.json
   testng.xml
 ```
 
@@ -31,6 +32,7 @@ src/test/resources/
   <maven.compiler.target>17</maven.compiler.target>
   <restassured.version>5.5.0</restassured.version>
   <allure.version>2.29.0</allure.version>
+  <aspectj.version>1.9.22</aspectj.version>
 </properties>
 <dependencies>
   <dependency>
@@ -65,8 +67,33 @@ src/test/resources/
     <version>${allure.version}</version>
   </dependency>
 </dependencies>
-<!-- surefire with testng.xml + aspectjweaver javaagent, as in any Allure TestNG project -->
+<build>
+  <plugins>
+    <plugin>
+      <groupId>org.apache.maven.plugins</groupId>
+      <artifactId>maven-surefire-plugin</artifactId>
+      <version>3.2.5</version>
+      <configuration>
+        <suiteXmlFiles>
+          <suiteXmlFile>src/test/resources/testng.xml</suiteXmlFile>
+        </suiteXmlFiles>
+        <argLine>
+          -javaagent:"${settings.localRepository}/org/aspectj/aspectjweaver/${aspectj.version}/aspectjweaver-${aspectj.version}.jar"
+        </argLine>
+      </configuration>
+      <dependencies>
+        <dependency>
+          <groupId>org.aspectj</groupId>
+          <artifactId>aspectjweaver</artifactId>
+          <version>${aspectj.version}</version>
+        </dependency>
+      </dependencies>
+    </plugin>
+  </plugins>
+</build>
 ```
+
+The AspectJ agent is what makes `@Step` on client methods show up in Allure. Without it the `AllureRestAssured` filter still attaches requests/responses, but the step tree is empty.
 
 ## 3. config.properties
 
@@ -77,17 +104,40 @@ auth.password=${API_PASSWORD}
 maxResponseMs=3000
 ```
 
-ConfigReader: load from classpath; `-Dkey=value` and environment variables override; resolve `${ENV}` placeholders from `System.getenv`. Secrets live in CI secrets / local env, never in the repo.
+ConfigReader: loads `config.properties` from the classpath; a `-Dkey=value` system property overrides the file value; `${ENV}` placeholders in a value are resolved from `System.getenv`. Secrets live in CI secrets / local env, never in the repo. (A plain environment variable does not override a key by its own name; reference it with a `${ENV}` placeholder in the file, or pass `-Dkey=value`.)
 
 ```java
-public static String get(String key) {
-    String v = System.getProperty(key, PROPS.getProperty(key));
-    if (v != null && v.startsWith("${") && v.endsWith("}")) {
-        String env = v.substring(2, v.length() - 1);
-        v = System.getenv(env);
-        if (v == null) throw new IllegalStateException("Missing env var " + env + " for config key " + key);
+package com.example.api.config;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.Properties;
+
+public final class ConfigReader {
+    private static final Properties PROPS = load();
+
+    private ConfigReader() {}
+
+    private static Properties load() {
+        Properties p = new Properties();
+        try (InputStream in = ConfigReader.class.getClassLoader().getResourceAsStream("config.properties")) {
+            if (in == null) throw new IllegalStateException("config.properties not found on classpath");
+            p.load(in);
+        } catch (IOException e) {
+            throw new IllegalStateException("Cannot read config.properties", e);
+        }
+        return p;
     }
-    return v;
+
+    public static String get(String key) {
+        String v = System.getProperty(key, PROPS.getProperty(key));
+        if (v != null && v.startsWith("${") && v.endsWith("}")) {
+            String env = v.substring(2, v.length() - 1);
+            v = System.getenv(env);
+            if (v == null) throw new IllegalStateException("Missing env var " + env + " for config key " + key);
+        }
+        return v;
+    }
 }
 ```
 
@@ -100,6 +150,8 @@ import com.example.api.config.ConfigReader;
 import io.qameta.allure.restassured.AllureRestAssured;
 import io.restassured.builder.RequestSpecBuilder;
 import io.restassured.builder.ResponseSpecBuilder;
+import io.restassured.config.LogConfig;
+import io.restassured.config.RestAssuredConfig;
 import io.restassured.http.ContentType;
 import io.restassured.specification.RequestSpecification;
 import io.restassured.specification.ResponseSpecification;
@@ -118,6 +170,8 @@ public final class SpecFactory {
                 .setContentType(ContentType.JSON)
                 .setAccept(ContentType.JSON)
                 .addFilter(new AllureRestAssured())     // request/response attached to the Allure step
+                .setConfig(RestAssuredConfig.config().logConfig(LogConfig.logConfig()
+                        .enableLoggingOfRequestAndResponseIfValidationFails()))   // per-spec, not a static global
                 .build();
     }
 
@@ -264,17 +318,17 @@ public final class ItemData {
 ```java
 package com.example.api.base;
 
-import io.restassured.RestAssured;
-import org.testng.annotations.BeforeSuite;
-
+/**
+ * Shared base for API tests. Deliberately free of RestAssured static setters
+ * (no RestAssured.baseURI / enableLoggingOf... / filters): all configuration lives in the
+ * per-request specs from SpecFactory, which also enables log-on-failure, so parallel runs stay isolated.
+ * Each test class creates its own client, e.g. private final ItemClient client = new ItemClient(SpecFactory.authed(AuthClient.token()));
+ */
 public abstract class BaseApiTest {
-    @BeforeSuite(alwaysRun = true)
-    public void globalSetup() {
-        // Set once before any test; read-only afterwards, so safe for parallel runs.
-        RestAssured.enableLoggingOfRequestAndResponseIfValidationFails();
-    }
 }
 ```
+
+`allure-testng` registers its listener automatically (ServiceLoader), so no `@Listeners` is needed.
 
 ## 9. Test patterns
 
@@ -317,7 +371,7 @@ public void shouldRejectWithoutAuth() {
 }
 ```
 
-Static imports: `io.restassured.module.jsv.JsonSchemaValidator.matchesJsonSchemaInClasspath`, `org.hamcrest.Matchers.*`.
+Imports for the test class: `io.restassured.http.ContentType`, `io.qameta.allure.*`, `org.testng.annotations.*`; static `io.restassured.module.jsv.JsonSchemaValidator.matchesJsonSchemaInClasspath` and `org.hamcrest.Matchers.*`.
 
 ## 10. Schema validation
 
@@ -336,4 +390,20 @@ Static imports: `io.restassured.module.jsv.JsonSchemaValidator.matchesJsonSchema
 }
 ```
 
-Validate every documented response with a body, including error responses (a shared `schemas/common/error.json` is common).
+Validate every documented response with a body, including error responses. The negative-test pattern in section 9 uses a shared `schemas/common/error.json`; here is a loose starting point, to be tightened to the API's real error envelope once a sample is known:
+
+```json
+{
+  "$schema": "http://json-schema.org/draft-04/schema#",
+  "title": "Error",
+  "type": "object",
+  "required": ["message"],
+  "properties": {
+    "code": { "type": ["string", "integer", "null"] },
+    "message": { "type": "string", "minLength": 1 },
+    "errors": { "type": "array" }
+  }
+}
+```
+
+If the API returns errors as plain text or an empty body, drop the `matchesJsonSchemaInClasspath` line from the negative test instead of forcing a schema.

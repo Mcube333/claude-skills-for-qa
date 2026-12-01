@@ -1,6 +1,6 @@
 ---
 name: production-issue-rca
-description: Structured root-cause analysis for production or staging issues raised as support tickets, bug reports or incidents - payments not reflecting, wrong order or subscription state, missing data, failed jobs, wrong amounts, errors for some users only. Builds a timeline, forms ranked hypotheses, says exactly which data, logs, API calls and queries to check (read-only, privacy-safe), interprets the evidence the user brings back, and ends with root cause, customer resolution, permanent fix and a regression test. Keeps a reusable casebook of solved patterns. Use this whenever the user pastes a ticket or incident, a transaction/order/user ID with "why is this wrong", "analyse this ticket", "RCA this", "what is the resolution", "customer says X but system shows Y", or shares logs, HAR files, admin screenshots or query results about a live issue - even if they don't say "RCA".
+description: Structured root-cause analysis for production or staging issues raised as support tickets, bug reports or incidents: payments not reflecting, wrong order or subscription state, missing data, failed jobs, wrong amounts, errors for some users only. Builds a timeline, forms ranked hypotheses, says which data, logs, API calls and queries to check (read-only, privacy-safe), interprets the evidence brought back, and ends with root cause, customer resolution, permanent fix and a regression test. Proposes casebook entries for reuse. Use when the user pastes a ticket or incident, an ID with "why is this wrong", "RCA this", or shares logs, HAR files, admin screenshots or query results about a live issue. Not for new-feature test planning or for making production changes.
 ---
 
 # Production Issue RCA
@@ -15,6 +15,10 @@ production data.
   written as a proposal for the owning team to review, never as something to run.
 - **Privacy.** Work with internal IDs (order, transaction, user ID). Do not ask for or repeat customer
   names, phones, emails, addresses or card data; mask them if they appear in pasted evidence.
+- **Redact pasted evidence first.** HAR files, curl captures, logs and screenshots often carry
+  Authorization headers, cookies, session/bearer tokens, API keys, OTPs and customer PII. Before
+  analysing, tell the user to strip or rotate these; mask any you see (e.g. `Bearer ****`) and never
+  repeat them back. If a live token was pasted, recommend rotating it.
 - **Evidence over intuition.** Every conclusion cites the record, log line, response or timestamp that
   supports it. If the evidence is not there yet, say what to fetch instead of concluding.
 - **One change at a time.** When the user brings results back, update the hypotheses before asking for more.
@@ -37,10 +41,14 @@ production data.
    unless the user has shared the schema; never guess real table names as fact.
 6. **Interpret evidence** as it comes back. Update each hypothesis to confirmed / ruled out / still open
    and say why. Stop when one hypothesis is confirmed by evidence from two independent sources
-   (e.g. gateway says captured + DB has no matching record).
+   (e.g. gateway says captured + DB has no matching record). If two independent sources are not
+   available (no gateway access, logs expired, no DB read), mark the cause **Low** or **Medium**
+   confidence, say which single source it rests on, name the check that would raise it, and phrase the
+   customer resolution as provisional.
 7. **Conclude** with the output below.
-8. **Casebook.** Offer a short casebook entry (pattern, signals, checks, fix) the user can save in
-   `references/casebook.md` so the next similar ticket is faster.
+8. **Casebook.** Propose a short casebook entry (pattern, signals, checks, fix) for the user to store in
+   their own repo, wiki or ticket template so the next similar ticket is faster. Do not assume this
+   skill's folder is writable; `references/casebook.md` only holds the template and an example.
 
 ## Output format
 

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Build a formatted QA test-case workbook from JSON (see schema.json).
+"""Build a formatted QA test-case workbook from JSON (see example.json; requires openpyxl).
 
 Usage:
   python build_workbook.py cases.json "Feature - Test Cases.xlsx"
 
 Sheets: Summary (live formulas), Test Cases, Findings, Traceability.
+Optional fields: test case 'status' (Not Run/Pass/Fail/Blocked/Skipped, any casing) and finding 'answer'.
 Prints validation warnings (duplicate ids, unknown req/finding references, uncovered requirements).
 """
 import json
@@ -43,6 +44,12 @@ def as_list(v):
     if v is None or v == "":
         return []
     return v if isinstance(v, list) else [x.strip() for x in str(v).split(",") if x.strip()]
+
+
+def norm_status(v):
+    """Map any casing/spacing ('not run', 'PASS') to the canonical status, else return the input."""
+    key = " ".join(str(v or "").lower().split())
+    return next((s for s in STATUSES if s.lower() == key), v)
 
 
 def header(ws, cols, widths):
@@ -132,7 +139,7 @@ def build(data, out):
             "\n".join(f"{i}. {s}" for i, s in enumerate(steps, start=1) if s),
             tc.get("expected", ""), tc.get("automation", ""), ", ".join(blocked),
             # Only truly undefined expectations start Blocked; "assumed, confirm F-x" cases are runnable.
-            tc.get("status") or ("Blocked" if blocked and "TBD" in str(tc.get("expected", "")) else "Not Run"),
+            norm_status(tc.get("status")) or ("Blocked" if blocked and "TBD" in str(tc.get("expected", "")) else "Not Run"),
             "", "", tc.get("notes", ""),
         ]
         for c, v in enumerate(vals, start=1):
@@ -254,7 +261,8 @@ def build(data, out):
     r = table(r + 1, 1, "Automation", [
         ("Yes", f'=COUNTIF({tc_col("L")},"Yes*")'),
         ("Later", f'=COUNTIF({tc_col("L")},"Later*")'),
-        ("No", f'=COUNTIF({tc_col("L")},"No*")'),
+        # "No*" would also count values like "Not feasible", so match "No" as a whole word only
+        ("No", "=" + "+".join(f'COUNTIF({tc_col("L")},"{p}")' for p in ("No", "No *", "No-*", "No:*", "No(*", "No,*"))),
     ])
 
     # Right column of tables

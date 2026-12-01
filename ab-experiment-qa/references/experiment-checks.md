@@ -14,4 +14,7 @@
 | Cache / CDN | Change allocation | New users follow new allocation; old users per stickiness rules |
 | Old app versions | Version without the experiment code | Stable, sees default |
 | Concurrent experiments | User in two experiments touching same screen | Defined precedence, no broken layout |
-| Test traffic exclusion | Run automation | Not counted in experiment metrics |
+| Test traffic exclusion | Run automation with the allow-listed test user/ID prefix or internal flag | Zero rows in experiment results and exposure counts |
+| Mutual exclusion | User eligible for two exclusive experiments | Enters only one; overlap query returns empty |
+| Holdout | User in the global holdout | Default experience, no exposure event |
+| Mid-test ramp change | Raise allocation while the test runs | Existing users keep their variant; only new users follow the new split |

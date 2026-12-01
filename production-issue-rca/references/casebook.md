@@ -1,6 +1,7 @@
 # Casebook
 
-Add one entry per solved pattern. Keep it generic enough to reuse; no customer data.
+Template and example only. Propose new entries for the user to store in their own repo or wiki (this
+skill folder may be read-only). One entry per solved pattern; keep it generic; no customer data.
 
 ## Template
 
@@ -11,7 +12,7 @@ Add one entry per solved pattern. Keep it generic enough to reuse; no customer d
 - **Resolution:** what was done for the customer
 - **Prevention:** fix + regression test
 
-## Example
+## Example (illustrative, not from a real incident)
 
 ### Payment captured, renewal not extended
 - **Signals:** customer has a payment receipt; account still shows renewal overdue and late fee.

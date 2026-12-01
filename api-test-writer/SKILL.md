@@ -46,7 +46,7 @@ Response-time assertions are optional and only as a loose guard read from config
 
 Follow `references/framework-scaffold.md`. Key rules:
 
-- **SpecFactory** builds `RequestSpecification`/`ResponseSpecification` instances (base URI, content type, auth, Allure filter, logging on failure). Do **not** mutate `RestAssured.baseURI` or other static globals in tests; static config breaks parallel runs.
+- **SpecFactory** builds `RequestSpecification`/`ResponseSpecification` instances (base URI, content type, auth, Allure filter, per-spec `LogConfig` that logs request/response only when validation fails). Do **not** call `RestAssured.baseURI`, `RestAssured.enableLoggingOf...` or any other static global setter anywhere (tests, base class, `@BeforeSuite`); static config is shared mutable state and breaks parallel runs.
 - **Service/client classes** per resource (`BookingClient.create(payload)`, `.get(id)`) return `Response` (or `ValidatableResponse`). Tests never build raw requests inline except for deliberately malformed negatives.
 - **Payloads**: POJOs + builders (Jackson) for valid requests; `Map`/raw JSON string for invalid ones (missing field, wrong type), since POJOs can't express those.
 - **Schemas** in `src/test/resources/schemas/<resource>/<name>.json`, validated with `matchesJsonSchemaInClasspath`.

@@ -70,13 +70,17 @@ Map every requirement to its cases. Before delivering:
 
 ## 5. Deliver
 
-**Workbook** (default when the user asks for Excel/a sheet/a workbook, or when there are more than ~20 cases): write the data as JSON matching `scripts/schema.json`, then run:
+**Workbook** (default when the user asks for Excel/a sheet/a workbook, or when there are more than ~20 cases): write the data as JSON matching `scripts/example.json` (a worked sample, not a formal schema), then run:
+
+Requires Python 3 and `openpyxl` (`pip install openpyxl`); without them, deliver in chat or write the workbook another way.
 
 ```bash
 python scripts/build_workbook.py cases.json "<Feature> - Test Cases.xlsx"
 ```
 
 It produces Summary (counts by priority/type/platform/status and findings by type/severity, all as live formulas; coverage %), Test Cases (frozen header, filters, priority colours, Status dropdown with colour coding for execution), Findings, and Traceability (uncovered requirements highlighted). If an xlsx/spreadsheet skill with a recalculation script is available, read it and run the recalc on the output so formula values are cached for previewers; fix any reported errors.
+
+Field notes: findings take an optional `answer` (shown in "Answer / Resolution" once the question is resolved); test cases take an optional `status`. Status values are exactly `Not Run`, `Pass`, `Fail`, `Blocked`, `Skipped` (the builder fixes casing such as "not run"); finding status is `Open`, `Answered` or `Closed`. Write "Not Run" the same way in chat tables.
 
 If the user has an existing workbook format (sheet names, columns, colours), match it instead: edit the JSON → workbook mapping or write the workbook directly following their format.
 
@@ -92,5 +96,5 @@ For portfolio/public use, replace company names, internal URLs, real user data, 
 
 - `references/review-checklist.md`: what to look for in a PRD and in designs (states, limits, permissions, copy, analytics, edge cases); common contradiction patterns.
 - `references/test-design-techniques.md`: BVA, equivalence partitioning, state transition, decision table, pairwise; priority rubric; examples.
-- `scripts/schema.json`: JSON input format for the workbook builder.
+- `scripts/example.json`: worked sample of the JSON input for the workbook builder.
 - `scripts/build_workbook.py`: JSON → formatted multi-sheet .xlsx (openpyxl).

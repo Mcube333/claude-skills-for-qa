@@ -138,7 +138,7 @@ def collect(zf):
 
 
 def fmt_ms(v):
-    return f"{v:,.0f}ms" if isinstance(v, (int, float)) else "?"
+    return f"{v:,.0f}ms" if isinstance(v, (int, float)) and v >= 0 else "?"
 
 
 def main():
@@ -195,7 +195,9 @@ def main():
             print("\n## Failed network requests")
             for n in bad_net[:50]:
                 status = n["failure"] or n["status"]
-                print(f"- {n['method']} {n['url'][:150]} -> {status} ({fmt_ms(n['time_ms'])})")
+                t = n["time_ms"]
+                took = f" ({fmt_ms(t)})" if isinstance(t, (int, float)) and t >= 0 else ""  # Playwright uses -1 when unknown/failed
+                print(f"- {n['method']} {n['url'][:150]} -> {status}{took}")
         if slow_net:
             print(f"\n## Slow network requests (>= {args.slow_ms:.0f}ms)")
             for n in sorted(slow_net, key=lambda x: -x["time_ms"])[:20]:

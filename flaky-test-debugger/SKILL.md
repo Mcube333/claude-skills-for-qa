@@ -12,7 +12,7 @@ Goal: find **why** a test fails intermittently, prove it with evidence from the 
 Use whatever the user gave; ask for one missing artifact only if the diagnosis genuinely depends on it (usually the test code or the trace).
 
 - **Playwright trace.zip**: run `python scripts/parse_pw_trace.py <trace.zip>` for an action timeline (durations, errors, retries inside actions), failed/slow network calls, and console errors. Then look at the screenshots near the failing action if present (`--extract-screens <dir>` writes them out).
-- **Multiple result files** (Surefire/TestNG/JUnit XML from several runs, or a folder of them): run `python scripts/flake_stats.py <files-or-dirs...>` for per-test pass/fail counts, flip rate, and failure messages grouped by normalized signature. Different signatures for the same test usually mean different causes; don't merge them.
+- **Multiple result files** (Surefire/TestNG/JUnit XML from several runs, or a folder of them): run `python scripts/flake_stats.py <files-or-dirs...>` for per-test pass/fail counts, flip rate, and failure messages grouped by normalized signature. Different signatures for the same test usually mean different causes; don't merge them. A directory argument is merged into ONE run (the script warns about subdirectories and duplicate test names); pass each run's folder separately, or use `--per-file`. Runs are ordered by natural sort of the arguments (`--keep-order` to override), and Surefire `<flakyFailure>`/`<rerunFailure>` entries are counted as flaky.
 - **Logs/stack traces**: find the first real error (not the cascade after it), the exact failing line in test code, the wait/timeout values, and timestamps.
 - **Screenshots**: what's actually on screen at failure: overlay, spinner, toast, error page, wrong variant, cookie banner, keyboard covering the element.
 - **Test code**: the failing step plus its preceding 3–5 steps; setup/teardown; shared state (static fields, shared accounts, fixed test data, order dependencies).
@@ -54,6 +54,7 @@ Give a concrete way to prove the fix, scaled to the observed failure rate (to se
 - TestNG: `@Test(invocationCount = 50, threadPoolSize = 4)` on the test temporarily, or a loop in CI.
 - JUnit 5: `@RepeatedTest(50)`.
 - Playwright (Node test runner): `npx playwright test <file> --repeat-each=50 --workers=4`.
+- Java/Maven equivalent of `--repeat-each`: `for i in $(seq 1 50); do mvn -q test -Dtest=MyTest#myMethod || echo "FAIL run $i"; done` (keep each run's `target/surefire-reports` and feed them to `flake_stats.py`), or `mvn test -Dtest=MyTest#myMethod -Dsurefire.rerunFailingTestsCount=3` so Surefire records `<flakyFailure>` entries, which `flake_stats.py` counts as flaky.
 - Also run with thread-count=1 vs N when concurrency is suspected, and isolated vs full suite when order dependence is suspected. Those comparisons are diagnostic, not just verification.
 
 ## Output format

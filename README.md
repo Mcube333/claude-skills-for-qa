@@ -17,7 +17,7 @@ A skill is a folder with a `SKILL.md` file (a short description plus step-by-ste
 | [`analytics-event-auditor`](analytics-event-auditor) | Checks captured events (HAR, exports) against a tracking spec, including naming, types, duplicates and PII leaks | You need to verify analytics tracking for a feature |
 | [`flaky-test-debugger`](flaky-test-debugger) | Classifies the root cause of flaky tests from logs, traces and result XML, and proposes a real fix | A test fails intermittently, in CI only, or in parallel only |
 | [`ai-feature-testing`](ai-feature-testing) | Property-based test design for LLM, ranking, media and agent features | You must QA a feature whose output is not deterministic |
-| [`universal-project-intelligence-sdet`](universal-project-intelligence-sdet) | Analyzes any repo or monorepo into evidence-based documentation, then assists with testability, test design, defect investigation and regression planning | You are onboarding to an unfamiliar project or need an SDET-level view of a codebase |
+| [`universal-project-intelligence`](universal-project-intelligence) | Analyzes any repo or monorepo into evidence-based documentation, then builds or extends test automation and delivers tickets, with testability, security and data analysis built in. (`universal-project-intelligence-sdet` is the older discovery-only version, now deprecated.) | You are onboarding to an unfamiliar project or need a full discover, build and deliver workflow |
 | [`bug-report-writer`](bug-report-writer) | Turns rough notes, screenshots, recordings or failing tests into ready-to-file bug reports with steps, expected vs actual and severity | You have raw findings and need a clean Jira/Linear/GitHub bug |
 | [`cross-platform-parity-checker`](cross-platform-parity-checker) | Compares a screen or flow across iOS, Android, web, Figma and the PRD and lists every mismatch with severity | You need to confirm platforms and design agree |
 | [`test-execution-reporter`](test-execution-reporter) | Turns raw results (sheets, Allure, TestNG/JUnit XML, Playwright, CI output) into a stakeholder report and a release go/no-go | You must summarise a test run or give QA sign-off |
@@ -113,7 +113,7 @@ The skill won't trigger automatically there; ask for it by name.
 - **sql-test-data-finder**: "Write a read-only query to find a user with an overdue renewal and an active cart in staging."
 - **synthetic-test-data-generator**: "Generate 50 fake users with Indian addresses and phone numbers as CSV, including some invalid edge cases."
 - **api-contract-diff**: "Compare the old and new booking API OpenAPI specs and tell me which changes will break existing clients."
-- **universal-project-intelligence-sdet**: "I just joined this repo. Map the architecture and business flows, assess testability, and propose a regression plan."
+- **universal-project-intelligence**: "I just joined this repo. Map the architecture and business flows, assess testability, and propose a regression plan."
 - **qa-mcp-orchestrator**: "Analyse PROJ-123 and its Figma link, list missing acceptance criteria and give a risk-based test plan. Read-only."
 - **sdet-interview-coach**: "I have an SDET interview next week. Here is my resume and the JD. Run a mock interview and score my answers."
 

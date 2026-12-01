@@ -81,6 +81,14 @@ src/
 
 The AspectJ agent is what makes `@Step` on page methods show up in Allure.
 
+Browsers: `Playwright.create()` downloads the browser binaries on first use, which is slow and flaky on fresh CI agents. Install them as an explicit setup step (cacheable), before running tests:
+
+```
+mvn exec:java -e -D exec.mainClass=com.microsoft.playwright.CLI -D exec.args="install --with-deps chromium"
+```
+
+`--with-deps` also installs OS libraries on Linux; drop it on Windows/macOS and list `firefox webkit` as needed. The CLI is part of the `playwright` dependency, so no extra plugin is required for this command (run it from the project directory, once the dependency is resolvable).
+
 ## 3. ConfigReader
 
 ```java
@@ -121,17 +129,34 @@ browser=chromium
 headless=true
 defaultTimeoutMs=10000
 navigationTimeoutMs=30000
+longTimeoutMs=30000
 testIdAttribute=data-test
 traceOnFailure=true
 ```
 
+`longTimeoutMs` is for the few known-slow operations (report generation, payment redirect); pass it as an explicit per-assertion timeout (section 8) rather than raising the global default.
+
+`allure.properties` (in `src/test/resources`):
+```
+allure.results.directory=target/allure-results
+allure.link.tms.pattern=https://your-tms.example.com/case/{}
+allure.link.issue.pattern=https://your-tracker.example.com/browse/{}
+```
+
+The two `allure.link.*` lines turn `@TmsLink("TC-012")` / `@Issue("BUG-7")` into clickable links; replace the URLs with the team's tracker or delete the lines. Generate the report with `allure serve target/allure-results`.
+
 ## 4. PlaywrightFactory (ThreadLocal sessions)
+
+Lifecycle: one `Playwright` and one `Browser` per worker thread, created lazily on the thread's first test and reused by every later test on that thread; a fresh `BrowserContext` + `Page` per test. Launching a browser per test costs seconds each; a new context is milliseconds and gives full isolation (cookies, storage, cache). Because TestNG threads are pooled and have no per-thread teardown hook, every created `Playwright` is also recorded in a concurrent set and closed once in `@AfterSuite`.
 
 ```java
 package com.example.factory;
 
 import com.example.config.ConfigReader;
 import com.microsoft.playwright.*;
+
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class PlaywrightFactory {
 
@@ -140,21 +165,14 @@ public final class PlaywrightFactory {
     private static final ThreadLocal<BrowserContext> CONTEXT = new ThreadLocal<>();
     private static final ThreadLocal<Page> PAGE = new ThreadLocal<>();
 
+    /** Every Playwright ever created, so the suite-level hook can close them (thread-pool threads never "end"). */
+    private static final Set<Playwright> ALL = ConcurrentHashMap.newKeySet();
+
     private PlaywrightFactory() {}
 
+    /** Per-test: new context + page on this thread's (reused) browser. */
     public static Page start() {
-        Playwright pw = Playwright.create();
-        pw.selectors().setTestIdAttribute(ConfigReader.get("testIdAttribute"));
-        PLAYWRIGHT.set(pw);
-
-        BrowserType.LaunchOptions launch = new BrowserType.LaunchOptions()
-                .setHeadless(ConfigReader.getBool("headless"));
-        Browser browser = switch (ConfigReader.get("browser")) {
-            case "firefox" -> pw.firefox().launch(launch);
-            case "webkit"  -> pw.webkit().launch(launch);
-            default        -> pw.chromium().launch(launch);
-        };
-        BROWSER.set(browser);
+        Browser browser = browser();
 
         BrowserContext ctx = browser.newContext(new Browser.NewContextOptions()
                 .setBaseURL(ConfigReader.get("baseUrl"))
@@ -172,19 +190,48 @@ public final class PlaywrightFactory {
         return page;
     }
 
+    /** Lazily creates this thread's Playwright + Browser; relaunches if the browser died. */
+    private static Browser browser() {
+        Browser browser = BROWSER.get();
+        if (browser != null && browser.isConnected()) return browser;
+
+        Playwright pw = PLAYWRIGHT.get();
+        if (pw == null) {
+            pw = Playwright.create();
+            pw.selectors().setTestIdAttribute(ConfigReader.get("testIdAttribute"));
+            PLAYWRIGHT.set(pw);
+            ALL.add(pw);
+        }
+        BrowserType.LaunchOptions launch = new BrowserType.LaunchOptions()
+                .setHeadless(ConfigReader.getBool("headless"));
+        browser = switch (ConfigReader.get("browser")) {
+            case "firefox" -> pw.firefox().launch(launch);
+            case "webkit"  -> pw.webkit().launch(launch);
+            default        -> pw.chromium().launch(launch);
+        };
+        BROWSER.set(browser);
+        return browser;
+    }
+
     public static Page page() { return PAGE.get(); }
     public static BrowserContext context() { return CONTEXT.get(); }
 
+    /** Per-test teardown: closes only the context (and its page). Browser and Playwright stay for the next test. */
     public static void stop() {
-        // Close in reverse order and always clear ThreadLocals to avoid leaks in pooled threads.
         try { if (CONTEXT.get() != null) CONTEXT.get().close(); } finally { CONTEXT.remove(); PAGE.remove(); }
-        try { if (BROWSER.get() != null) BROWSER.get().close(); } finally { BROWSER.remove(); }
-        try { if (PLAYWRIGHT.get() != null) PLAYWRIGHT.get().close(); } finally { PLAYWRIGHT.remove(); }
+    }
+
+    /** Once per suite (@AfterSuite): closes every thread's Playwright, which also closes its browsers. */
+    public static void shutdownAll() {
+        for (Playwright pw : ALL) {
+            try { pw.close(); } catch (Exception e) { System.err.println("Playwright close failed: " + e.getMessage()); }
+        }
+        ALL.clear();
     }
 }
 ```
 
-One `Playwright` per thread is deliberate: the Playwright Java object is not thread-safe.
+One `Playwright` + `Browser` per thread is deliberate: the Playwright Java objects are not thread-safe, so they are never shared across threads, but they are reused across the tests of one thread. Isolation comes from the per-test `BrowserContext`.
 
 ## 5. BaseTest
 
@@ -198,12 +245,15 @@ import com.microsoft.playwright.Tracing;
 import io.qameta.allure.Allure;
 import org.testng.ITestResult;
 import org.testng.annotations.AfterMethod;
+import org.testng.annotations.AfterSuite;
 import org.testng.annotations.BeforeMethod;
 
 import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.UUID;
 
 public abstract class BaseTest {
 
@@ -216,29 +266,49 @@ public abstract class BaseTest {
 
     @AfterMethod(alwaysRun = true)
     public void tearDown(ITestResult result) {
-        try {
-            if (!result.isSuccess() && page() != null) {
+        boolean failed = !result.isSuccess();
+        // Separate try blocks: a failed screenshot must not skip stopping the trace (and vice versa).
+        if (failed && page() != null) {
+            try {
                 Allure.addAttachment("Screenshot on failure", "image/png",
                         new ByteArrayInputStream(page().screenshot(new Page.ScreenshotOptions().setFullPage(true))),
                         "png");
                 Allure.addAttachment("URL on failure", page().url());
+            } catch (Exception e) {
+                System.err.println("Screenshot capture failed: " + e.getMessage());
             }
-            if (ConfigReader.getBool("traceOnFailure") && PlaywrightFactory.context() != null) {
-                if (!result.isSuccess()) {
-                    Path trace = Paths.get("target/traces",
-                            result.getMethod().getMethodName() + "-" + Thread.currentThread().getId() + ".zip");
-                    PlaywrightFactory.context().tracing().stop(new Tracing.StopOptions().setPath(trace));
-                    Allure.addAttachment("Playwright trace (open with: npx playwright show-trace)",
-                            "application/zip", Files.newInputStream(trace), "zip");
-                } else {
-                    PlaywrightFactory.context().tracing().stop();
-                }
-            }
+        }
+        try {
+            stopTracing(result, failed);
         } catch (Exception e) {
-            System.err.println("Failure-artifact capture failed: " + e.getMessage());
+            System.err.println("Trace capture failed: " + e.getMessage());
         } finally {
             PlaywrightFactory.stop();
         }
+    }
+
+    private void stopTracing(ITestResult result, boolean failed) throws Exception {
+        if (!ConfigReader.getBool("traceOnFailure") || PlaywrightFactory.context() == null) return;
+        if (!failed) {
+            PlaywrightFactory.context().tracing().stop();      // discard the trace for passing tests
+            return;
+        }
+        Files.createDirectories(Paths.get("target/traces"));
+        // UUID keeps names unique across parallel tests and data-provider rows without thread-id APIs
+        // (Thread#getId is deprecated since Java 19; Thread#threadId needs Java 19+).
+        Path trace = Paths.get("target/traces",
+                result.getMethod().getMethodName() + "-" + UUID.randomUUID().toString().substring(0, 8) + ".zip");
+        PlaywrightFactory.context().tracing().stop(new Tracing.StopOptions().setPath(trace));
+        try (InputStream in = Files.newInputStream(trace)) {   // closed after Allure has copied it
+            Allure.addAttachment("Playwright trace (open with: npx playwright show-trace)",
+                    "application/zip", in, "zip");
+        }
+    }
+
+    /** Once per suite: closes every worker thread's Playwright/Browser (see PlaywrightFactory). */
+    @AfterSuite(alwaysRun = true)
+    public void shutdownPlaywright() {
+        PlaywrightFactory.shutdownAll();
     }
 }
 ```
@@ -290,20 +360,21 @@ public abstract class BasePage {
 </suite>
 ```
 
-`parallel="methods"` only works because every session object is ThreadLocal and created per method.
+`parallel="methods"` only works because every Playwright object is ThreadLocal: each worker thread owns its own Playwright + Browser (reused across its tests) and every test gets a fresh `BrowserContext`/`Page`. Tests must never touch another thread's objects.
 
 ## 8. Wait patterns
 
 | Situation | Use | Avoid |
 |---|---|---|
-| Element should appear | `assertThat(loc).isVisible()` | `Thread.sleep`, `waitForTimeout` |
+| Element should appear | `assertThat(loc).isVisible()` | `Thread.sleep`, `waitForTimeout` (both banned everywhere in tests and page objects, no exceptions) |
 | Text updates async (price, count) | `assertThat(loc).hasText("$1,299")` / `containsText` | reading `textContent()` then asserting |
 | List loads | `assertThat(items).hasCount(6)` | `items.count()` immediately |
 | Action triggers API | `page.waitForResponse(r -> r.url().contains("/api/cart") && r.ok(), () -> btn.click())` | clicking then sleeping |
 | Spinner | `assertThat(spinner).isHidden()` | polling loops |
 | Navigation | `page.waitForURL("**/checkout-step-one.html")` or `assertThat(page).hasURL(...)` | checking `page.url()` right after click |
 | Element must exist but may be offscreen | `loc.waitFor(new Locator.WaitForOptions().setState(WaitForSelectorState.ATTACHED))` | |
-| Custom polling (non-UI condition) | loop with deadline from config + `page.waitForTimeout` only inside a documented helper, or better, `waitForFunction` | ad-hoc sleeps in tests |
+| Custom polling, page state | `page.waitForFunction("() => window.appReady === true")` | `waitForTimeout`, ad-hoc sleeps |
+| Custom polling, non-UI condition (API, DB, file) | a bounded retry with a deadline from config, e.g. Awaitility `await().atMost(Duration.ofMillis(ConfigReader.getInt("longTimeoutMs"))).until(...)` (add `org.awaitility:awaitility` as a test dependency) | `Thread.sleep` loops |
 
 Imports: `import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;`, `com.microsoft.playwright.options.WaitForSelectorState`, `com.microsoft.playwright.options.AriaRole`.
 

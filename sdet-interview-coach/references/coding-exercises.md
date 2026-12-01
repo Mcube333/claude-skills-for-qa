@@ -27,7 +27,7 @@ solution. Review for correctness, edge cases, complexity, naming and tests.
 12. Find the missing number in 1..n.
 
 ## Automation-flavoured
-13. Given a list of product prices as strings ("Rs. 1,499"), return them as numbers and check they are sorted ascending.
+13. Given a list of product prices as strings ("$1,499"), return them as numbers and check they are sorted ascending.
 14. Parse a JSON-like map of an API response and assert required keys and types.
 15. Write a retry utility: run a supplier up to n times with backoff until a condition is true (no Thread.sleep in tests themselves - discuss where waiting belongs).
 16. Thread-safe counter / map used by parallel tests: show the bug with HashMap and fix it.

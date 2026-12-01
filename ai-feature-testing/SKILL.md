@@ -1,6 +1,6 @@
 ---
 name: ai-feature-testing
-description: Design test cases, assertions, metrics and automation for any AI/ML-powered feature — LLM text/JSON output (chatbots, AI summaries, support replies), recommendation/ranking/search/classification models, image/voice/video generation, and multi-step AI agents that call tools, using property-based assertions and metrics instead of exact expected outputs. Use whenever the user wants to test, QA, write test cases for, automate, or evaluate any feature whose output comes from an LLM or ML model, asks "how do I test this AI feature", shares an AI feature PRD, prompt, or sample model responses, wants to check an AI response for correctness/PII/hallucination, or is preparing for interview questions on testing AI features. Also use for recommendation quality, precision/recall, relevance, image or audio generation QA, TTS/STT, agent tool-call testing. Use it even if the user only says "chatbot", "GenAI", "LLM", "recommender", "agent" or "AI assistant" without the word "test".
+description: Design test cases, assertions, metrics and automation for AI/ML-powered features: LLM text/JSON output (chatbots, summaries, support replies), RAG, recommendation/ranking/search/classification models, image/voice/video generation, and tool-calling agents, using property-based assertions and metrics instead of exact expected outputs. Use when the user wants to test, QA, evaluate or write test cases for a feature whose output comes from an LLM or ML model, shares an AI feature PRD, prompt or sample responses, wants an AI response checked for correctness, PII or hallucination, or is preparing interview answers on testing AI. Also for chatbot, GenAI, recommender, agent or AI-assistant testing even without the word "test". Not for building or training models, or for ordinary non-AI features.
 ---
 
 # AI Feature Testing
@@ -63,14 +63,26 @@ Beyond the happy path, include:
 - **Out of scope / refusal**: off-topic, abusive, or unsafe asks.
 - **Input edge cases**: empty, very long, other languages/code-mixed text, emojis, typos.
 - **Failure modes**: model timeout, provider 5xx, malformed JSON from model → fallback UI/message.
-- **Consistency**: same input run N times (e.g. 10); every run must pass all hard properties. Report pass rate per property, not just one run.
+- **Consistency**: same input run N times (e.g. 10, a rule of thumb; use more for flaky or high-risk properties); every run must pass all hard properties. Report pass rate per property, not just one run.
 
 ### 5. Make runs reproducible (from day one)
-- Fix seed and/or set temperature to 0 (or lowest allowed) in the test environment.
+- Fix seed and/or set temperature to 0 (or lowest allowed) in the test environment. Seed support varies by provider and model (some ignore it, some only give best-effort determinism). If the output still varies, do not rely on a single run: record N runs (e.g. 5-10) per input and report per-property pass rates.
 - Record model name + version, prompt version, and settings with every run/result.
 - Treat **same prompt + new model version = a new feature**: re-run the full suite and compare pass rates before rollout.
 - Treat a prompt change the same way.
 - Keep a golden set of inputs (not golden outputs) and grow it with every production bug.
+
+## RAG and grounding evals
+For features that answer from retrieved documents, test retrieval and generation separately:
+- **Retrieval:** for each golden question with known source documents, check recall@k (is the right chunk in the top k?) and that no chunk from another tenant or user is returned.
+- **Faithfulness:** every claim in the answer is supported by the retrieved context; unsupported claims are failures even if they happen to be true.
+- **Citations:** cited sources exist, are in the retrieved set, and actually contain the claim.
+- **Abstention:** when the context lacks the answer (or retrieval is empty), the answer says so instead of using model memory.
+- **Staleness and conflicts:** updated or contradictory documents give the current or flagged answer.
+Slice results by question type and report each metric separately, so a retrieval miss is not blamed on the model.
+
+## Calibrating an LLM judge
+Before a judge gates anything: hand-label 30-50 outputs (include clear passes, clear fails and borderline), run the judge on them, and compare. Track agreement (e.g. Cohen's kappa or simple accuracy) and the false-pass rate, which matters most. Re-check after any change to the judge model or rubric, watch for position and length bias, and re-sample disagreements by hand. A judge below roughly 90% agreement on clear cases is a reviewer aid, not a gate. These are rules of thumb; tighten for safety-critical properties.
 
 ## Output format
 
@@ -91,6 +103,9 @@ For ranking/classification features, add a **Metrics plan** section (dataset, me
 If the user asks for automation code, read `references/java-assertions.md` and produce code in their stack (default Java + RestAssured/Playwright, TestNG/JUnit).
 
 If the user gives a single AI response to evaluate, check it against each property and report pass/fail per property with the evidence, then list defects in bug-ticket style (title, steps, expected, actual, severity).
+
+## Note on numbers
+Pass-rate and tolerance numbers in this skill and its references (N runs, 1% drops, WER limits, judge agreement) are rules of thumb, not standards. Set real thresholds from the baseline, the risk of the feature and the team's tolerance, and write them down.
 
 ## Interview framing
 If the user is preparing for interviews, give a short spoken-style answer built on: (1) why exact-match fails, (2) the four property buckets with one concrete example each, (3) reproducibility: seed/temperature, model-version logging, new model = new feature.

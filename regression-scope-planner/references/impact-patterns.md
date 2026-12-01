@@ -28,6 +28,13 @@ Use this list when tracing indirect impact. Each line: what changed -> what else
 - A/B experiment setup -> every variant, bucketing, and analytics per variant.
 - Environment config (URLs, keys, timeouts) -> integrations with third parties.
 
+## Mobile apps
+- Minimum OS / targetSdk / SDK upgrade -> oldest and newest supported OS versions, behaviour changes in each.
+- Permission added or changed (camera, location, notifications, storage) -> first-run prompt, denied and "ask later" paths, re-enable from settings.
+- Force-update / minimum-supported-version change -> old app versions hit the update gate; users who skip updates keep working until it is enforced.
+- API change -> old app versions still in the field call it; keep APIs backward compatible and test the previous one or two released versions against the new backend.
+- Hard-to-revert release (store review, staged rollout) -> confirm a rollback path or kill-switch flag exists.
+
 ## Cross-cutting
 - Analytics / tracking code -> event names, attributes, PII in payloads, duplicate fires.
 - Notifications (email, SMS, push) -> content, links, timing, opt-out.

@@ -79,7 +79,7 @@ Error text → likely category → what to check → typical fix. Messages are a
 
 | Signature | Fix |
 |---|---|
-| Fails around midnight, month end, DST change, or in a different CI region | Freeze/inject clock (`page.clock` in Playwright Node 1.45+, `context.setTimezoneId`, `Clock` injection in Java), set `timezoneId`/`locale` in context options |
+| Fails around midnight, month end, DST change, or in a different CI region | Freeze/inject clock (`page.clock` in Playwright 1.45+, Node and Java, `context.setTimezoneId`, `Clock` injection in Java), set `timezoneId`/`locale` in context options |
 | Date pickers selecting "tomorrow" fail at month boundaries | Compute dates relative to a fixed date, or select by full date |
 | Currency/number formatting differs (`$1,299` vs `$1299`, `1.299,00`) | Set locale explicitly; parse numbers instead of comparing strings |
 

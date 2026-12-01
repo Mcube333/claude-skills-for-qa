@@ -21,6 +21,33 @@ Common causes by issue class, with the fastest check for each. Adapt names to th
 | Client shows cached or stale data | Fetch from API directly vs what the app shows |
 | Manual admin change overrode the system | Audit log / updated_by for the record |
 
+## Performance / timeouts
+| Hypothesis | Fastest check |
+|---|---|
+| Slow or unindexed query, or a data-volume spike | Query duration and plan for the affected request vs a fast one; row counts over time |
+| Downstream dependency slow (third party, internal service) | Latency by dependency in traces/logs at the failure time |
+| Timeout set lower than the real work needs, or retries amplifying load | Configured timeouts/retry policy vs observed p95/p99; retry storms in logs |
+| Resource saturation (DB connections, threads, CPU, queue depth) | Infra metrics at the time; connection pool exhaustion errors |
+| Slow only for some users | Compare size of their data (cart items, history) vs a fast user |
+
+## Wrong calculation (totals, tax, discounts, dates)
+| Hypothesis | Fastest check |
+|---|---|
+| Rounding or currency/decimal precision | Recompute from line items using the documented rule; compare to stored value |
+| Wrong rule version, stale price, or expired discount applied | Rule/price effective on the transaction timestamp |
+| Order of operations (discount before or after tax, proration) | Walk the formula step by step with the real inputs |
+| Time zone or date-boundary error | Compare UTC vs local timestamps around midnight/month end |
+| Client and server compute differently | Compare API response total with what the screen showed |
+
+## Async job / queue / webhook
+| Hypothesis | Fastest check |
+|---|---|
+| Message never published or enqueued | Producer logs and outbox/queue depth for that record ID |
+| Consumer failed and message sits in retry or dead-letter queue | DLQ contents and retry count for the ID |
+| Webhook sent but our endpoint returned non-2xx or timed out | Sender's delivery log vs our access logs |
+| Duplicate or out-of-order delivery processed twice or in the wrong order | Event IDs and timestamps; is the handler idempotent |
+| Scheduled job did not run or ran with the wrong window | Scheduler history and job parameters for that run |
+
 ## Missing or duplicate data
 | Hypothesis | Fastest check |
 |---|---|

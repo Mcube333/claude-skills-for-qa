@@ -6,7 +6,14 @@ Usage:
 
 Accepts JUnit/Surefire XML (TEST-*.xml, junitreport) and TestNG (testng-results.xml),
 files or directories (searched recursively for *.xml). Each file (or each directory passed
-as an argument) is treated as one run unless --per-file is given.
+as an argument) is treated as one run unless --per-file is given. Arguments are sorted
+naturally (run2 before run10) so run order is deterministic; use --keep-order to keep the
+order given on the command line. Files inside a directory are processed in sorted order.
+
+Surefire rerun results: a <testcase> with <flakyFailure>/<flakyError> (passed on a rerun) is
+counted as flaky: one pass plus one fail per failed attempt. <rerunFailure>/<rerunError>
+without a final <failure> is treated the same way; with a final <failure> the test is
+counted as failed (it failed after all reruns).
 
 Prints per test: runs, passes, fails, skips, pass rate, flips (outcome changes between
 consecutive runs), and failure messages grouped by a normalized signature (numbers, ids,
@@ -20,10 +27,15 @@ import xml.etree.ElementTree as ET
 from collections import defaultdict, Counter
 
 
+def natural_key(s):
+    return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", s)]
+
+
 def iter_xml(path):
     if os.path.isdir(path):
-        for root, _, files in os.walk(path):
-            for f in sorted(files):
+        for root, dirs, files in os.walk(path):
+            dirs.sort(key=natural_key)
+            for f in sorted(files, key=natural_key):
                 if f.endswith(".xml"):
                     yield os.path.join(root, f)
     elif path.endswith(".xml"):
@@ -58,6 +70,13 @@ def parse_junit(root):
                 status = "fail"
                 msg = el.get("message") or (el.text or "")
                 break
+        if status == "pass":
+            # Surefire/Failsafe rerun elements: failed attempts that were followed by a pass
+            attempts = [el for tag in ("flakyFailure", "flakyError", "rerunFailure", "rerunError")
+                        for el in tc.findall(tag)]
+            if attempts:
+                status = "flaky"
+                msg = [a.get("message") or (a.text or "") for a in attempts]
         if status == "pass" and tc.find("skipped") is not None:
             status = "skip"
         yield name, status, msg
@@ -95,29 +114,58 @@ def parse_file(path):
     return []
 
 
+STATUS_RANK = {"fail": 3, "flaky": 2, "pass": 1, "skip": 0}
+
+
+def build_run(label, files):
+    """Merge files into one run dict; warn about duplicate test names (worst status wins)."""
+    run, dups = {}, Counter()
+    for f in files:
+        for name, st, msg in parse_file(f):
+            if name in run:
+                dups[name] += 1
+                if STATUS_RANK[st] < STATUS_RANK[run[name][0]]:
+                    continue
+            run[name] = (st, msg)
+    if dups:
+        shown = ", ".join(f"{n} (x{c + 1})" for n, c in list(dups.items())[:5])
+        print(f"WARNING: {label}: {len(dups)} duplicate test name(s) within one run, keeping the worst status: {shown}"
+              f"{' ...' if len(dups) > 5 else ''}. Data-driven tests without distinct names, or several runs merged "
+              f"into one directory? Use --per-file if each file is a separate run.", file=sys.stderr)
+    return run
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("paths", nargs="+")
     ap.add_argument("--min-runs", type=int, default=2)
     ap.add_argument("--per-file", action="store_true", help="treat every XML file as its own run")
     ap.add_argument("--all", action="store_true", help="also list stable tests")
+    ap.add_argument("--keep-order", action="store_true",
+                    help="keep run order as given on the command line (default: natural sort of arguments)")
     args = ap.parse_args()
 
+    paths = args.paths if args.keep_order else sorted(args.paths, key=natural_key)
     runs = []  # list of dict test -> (status, msg)
-    for p in args.paths:
+    for p in paths:
         files = list(iter_xml(p))
         if not files:
             continue
         if os.path.isdir(p) and not args.per_file:
-            run = {}
-            for f in files:
-                for name, st, msg in parse_file(f):
-                    run[name] = (st, msg)
+            subdirs = {os.path.dirname(f) for f in files} - {os.path.normpath(p), p}
+            if subdirs:
+                print(f"WARNING: directory '{p}' has XML files in {len(subdirs)} subdirectories; all {len(files)} "
+                      f"file(s) are merged into ONE run. If each subdirectory/file is a separate run, pass them "
+                      f"individually or use --per-file.", file=sys.stderr)
+            elif len(files) > 1:
+                print(f"NOTE: directory '{p}': {len(files)} XML files merged into ONE run (normal for a Surefire "
+                      f"reports folder; use --per-file if each file is a separate run).", file=sys.stderr)
+            run = build_run(p, files)
             if run:
                 runs.append(run)
         else:
             for f in files:
-                run = {name: (st, msg) for name, st, msg in parse_file(f)}
+                run = build_run(f, [f])
                 if run:
                     runs.append(run)
 
@@ -126,8 +174,11 @@ def main():
 
     history = defaultdict(list)
     for run in runs:
-        for name, res in run.items():
-            history[name].append(res)
+        for name, (st, msg) in run.items():
+            if st == "flaky":  # Surefire reruns: each failed attempt, then the passing one
+                history[name] += [("fail", m) for m in msg] + [("pass", None)]
+            else:
+                history[name].append((st, msg))
 
     rows = []
     for name, res in history.items():

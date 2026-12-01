@@ -90,6 +90,7 @@ public class ProductsScreen extends BaseScreen {
     @iOSXCUITFindBy(accessibility = "test-PRODUCTS")  // TODO-VERIFY locator
     private WebElement productsContainer;
 
+    // List fields do not wait (the decorator uses Duration.ZERO): always read them via waitForElements(...)
     @AndroidFindBy(accessibility = "test-ADD TO CART")
     @iOSXCUITFindBy(accessibility = "test-ADD TO CART")
     private List<WebElement> addToCartButtons;
@@ -108,7 +109,7 @@ public class ProductsScreen extends BaseScreen {
 
     @Step("Add first product to cart")
     public ProductsScreen addFirstProductToCart() {
-        tap(addToCartButtons.get(0));
+        tap(waitForElements(addToCartButtons).get(0));   // list is empty until the products render
         return this;
     }
 
@@ -176,3 +177,5 @@ None.
 
 ### Needs verification
 5 `TODO-VERIFY` locators: products container (both), cart badge (both), iOS error text. Confirm in Appium Inspector. Assumed capabilities: `android.appPackage=com.swaglabsmobileapp`, `android.appActivity=.MainActivity`.
+
+Imports used above: `static org.testng.Assert.assertEquals/assertTrue` in the test class; `isLoaded()` uses the full-wait `isDisplayed`; for an optional or "should not be shown" check use `isDisplayed(el, Duration.ofSeconds(2))` instead.

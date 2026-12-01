@@ -1,6 +1,6 @@
 ---
 name: sql-test-data-finder
-description: Write safe, read-only SQL to find test accounts and records that match a QA scenario described in plain English ("a user with an overdue renewal and an active cart", "orders paid but not delivered for over 3 days", "products out of stock in one city only"), and to run data-integrity checks (orphans, duplicates, totals that don't add up, invalid states). Works with any SQL dialect (PostgreSQL, MySQL, Redshift, BigQuery, Snowflake, SQL Server) and any schema the user shares as DDL, table/column lists, sample rows or ER notes; asks for the schema rather than inventing it. Use this whenever the user needs test data from a database, asks for a query to find users/orders/products in some state, wants to verify data after a test or migration, or pastes table definitions with a QA question - even if they don't say "SQL".
+description: Write safe, read-only SQL to find test accounts and records matching a QA scenario in plain English ("a user with an overdue renewal and an active cart", "orders paid but not delivered for 3 days") and to run data-integrity checks (orphans, duplicates, totals that do not add up, invalid states). Works with PostgreSQL, MySQL, Redshift, BigQuery, Snowflake and SQL Server, using the schema the user shares (asks for it rather than inventing one). Use when the user needs test data from a database, a query to find users/orders/products in some state, data verification after a test or migration, or pastes table definitions with a QA question. Not for writing or changing data, or for general SQL tutoring.
 ---
 
 # SQL Test Data Finder
@@ -17,11 +17,13 @@ that are correct for the schema, cheap to run and safe.
 - **No invented schema.** Use only tables and columns the user has shown. If something needed is
   missing, ask for it or write the query with clearly marked placeholders like `<orders_table>` and
   list what to fill in.
-- **Cheap by default.** Filter early, select only needed columns, add `LIMIT` (or `TOP`) for lookups,
+- **Cheap by default.** Filter early, select only needed columns, add a row limit (`LIMIT`, or `TOP` in SQL Server) for lookups,
   prefer indexed keys and date-range filters on large tables. Warn when a query will scan a big table.
 - **Privacy.** Select IDs, statuses and dates. Avoid selecting names, phones, emails, addresses or
   payment details unless the user explicitly needs a contact field to log in with a test account, and
   then only from a test environment. Mask in outputs where possible.
+- **Where to run.** Prefer a read replica, warehouse or test environment over the production primary,
+  and set a statement timeout; see "Safe execution" in `references/dialect-notes.md` (also masking examples).
 - **Dialect-aware.** Ask which database if unclear; date functions, string matching, LIMIT/TOP and
   JSON handling differ. See `references/dialect-notes.md`.
 

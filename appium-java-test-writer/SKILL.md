@@ -29,7 +29,7 @@ If the user shares any existing Java framework files (BaseTest, a screen class, 
 4. **Tests**: one `@Test` per case, behaviour-named method, `@TmsLink` with the case ID, `@Epic/@Feature/@Story/@Severity` (P0 → BLOCKER/CRITICAL, P1 → NORMAL, P2+ → MINOR). Data variants → `@DataProvider` with the case ID as first column and `Allure.link(caseId, "tms", caseId)` in the body. Every expected result becomes an assertion.
 5. **Device/app state**: call out cases that need non-default capabilities (permission dialogs need `autoGrantPermissions=false`, onboarding needs a clean install / `noReset=false`, emulator-only features like fingerprint) and put them in a separate group or note the override.
 6. **Preconditions**: prefer deep links (`driver.get("myapp://cart")` on Android, `mobile: deepLink`) or API setup over long tap sequences. Login preconditions via API/session where possible.
-7. **Not automatable as written** (real SMS OTP, real payments, biometric without simulator support, subjective visual checks): list under "Not automated" with an alternative (test OTP, sandbox payment, `mobile: enrollBiometric`/`sendBiometricMatch` on simulators/emulators, visual comparison tool).
+7. **Not automatable as written** (real SMS OTP, real payments, biometric without simulator support, subjective visual checks): list under "Not automated" with an alternative (test OTP, sandbox payment, biometrics via `mobile: enrollBiometric` + `mobile: sendBiometricMatch` on iOS simulators only, or `mobile: fingerprint` on Android emulators; neither works on real devices; visual comparison tool).
 
 ## Workflow B: Python → Java migration
 
