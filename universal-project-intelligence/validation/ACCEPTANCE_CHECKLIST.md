@@ -34,3 +34,10 @@
 - [ ] Findings cite paths/symbols/line ranges.
 - [ ] Mermaid diagrams render or are clearly marked as source.
 - [ ] No secret values appear in outputs.
+
+## Phases 2-3 reliability
+- [ ] Shared Staging/QA runs enforce data isolation, cleanup, bounded concurrency, and third-party side-effect checks.
+- [ ] `standing-rules.md` names and follows the team's existing pattern (POM, Screenplay, or API-only).
+- [ ] Standalone mode works when sibling skills are absent.
+- [ ] Refuses to loosen assertions, add ad-hoc sleeps, or skip tests to pass; stops on suspected product defects.
+- [ ] `python scripts/check_mechanical_rules.py` passes before the final diff is presented.

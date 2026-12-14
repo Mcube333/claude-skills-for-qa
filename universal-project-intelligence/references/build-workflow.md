@@ -26,7 +26,7 @@ anything that needs credentials or environments. Wait for approval unless the us
 ## Step 3: Design coverage
 For the target functionality, write scenarios covering, where relevant:
 - Positive (happy path), negative (invalid input/credentials), validation (empty/required fields, messages)
-- UI checks (elements, labels, placeholders, states)
+- UI checks (elements, labels, placeholders, states) when UI is in scope
 - Security (error messages don't reveal which field was wrong, no sensitive data in page source or storage, no secrets in URLs)
 - Boundary (max length, special characters, Unicode)
 - Error handling (network failure, timeouts, server errors) via request interception or API mocking where the tool supports it
@@ -34,7 +34,7 @@ For the target functionality, write scenarios covering, where relevant:
 Use data-driven tables/parametrisation (Scenario Outline + Examples, DataProvider, `pytest.mark.parametrize`) where the same flow repeats with different data. Tag every scenario.
 
 ## Step 4: Implement
-Follow the architecture rules. Keep steps/tests thin; locators only in page objects; data only in test-data; no secrets in code.
+Follow the architecture pattern named in `CLAUDE.md`/`AGENTS.md` (POM, Screenplay, API-only, or the team's existing pattern). Keep steps/tests thin; keep locators/endpoints out of test bodies; data only in test-data; no secrets in code. Use prefixed synthetic data and teardown cleanup when targeting shared Staging/QA.
 
 ## Step 5: Execute and stabilize
 1. Run the full suite.
@@ -50,7 +50,7 @@ Follow the architecture rules. Keep steps/tests thin; locators only in page obje
 - What `.gitignore` excludes and why.
 - How each CI pipeline runs, its triggers, parameters, secrets used (names only), and where to see reports.
 - Results: scenarios count by tag, pass/fail, flaky list, suspected defects, known limitations.
-- Show the full diff and wait for approval before committing.
+- Run `python scripts/check_mechanical_rules.py` on changed files/diff, show the full diff, and wait for approval before committing.
 
 ## Extending an existing framework (instead of a new build)
 Skip set-up steps that already exist. Reuse existing base classes, page objects, data and CI. Match the existing style
